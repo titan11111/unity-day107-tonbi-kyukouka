@@ -57,9 +57,11 @@ namespace Tonbi
 
         public void TitlePose()
         {
-            transform.position = CoastalPresentation.TitlePerch; prevPos = transform.position;
-            yaw = -.35f; pitch = HawkModel.PerchPitch; roll = 0; perchK = 1; v = 0; diving = false; grounded = false; walkK = 0;
-            transform.rotation = Quaternion.Euler(-pitch * Mathf.Rad2Deg, yaw * Mathf.Rad2Deg, 0);
+            // title screen: the kite wheels over the bay, so the first thing you see is flight
+            float a = Time.time * .17f;
+            transform.position = new Vector3(55f + Mathf.Cos(a) * 60f, 36f + Mathf.Sin(a * 2f) * 2.5f, 8f + Mathf.Sin(a) * 60f); prevPos = transform.position;
+            yaw = -a; pitch = 0; roll = .22f * 1f; perchK = 0; v = 22f; diving = false; grounded = false; walkK = 0;
+            transform.rotation = Quaternion.Euler(0, yaw * Mathf.Rad2Deg, roll * Mathf.Rad2Deg);
         }
 
         public void DoFlap()

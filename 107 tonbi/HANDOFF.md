@@ -86,3 +86,10 @@ UI経由の操作確認とコード経由の検証を混同しない。画面上
 - スクリプト：`Backups/BeforeNature20261229.tar.gz`
 - 旧Webビルド：`Backups/WebBeforeNature/`
 - 公開版：gh-pages 823b9d1（今回は触っていない）
+
+## 公開記録（2026-12-29 09時台）
+- タイタンの承認後に公開。gh-pages 823b9d1 → 7405aab（戻すときは 823b9d1 の内容を新しいコミットで戻す）
+- ソース：GitHubブランチ `feature/day107-nature`（c46d92e、`107 tonbi/` 配下）。main は未変更
+- 公開URLの Web.data がビルドと一致、タイトル画面の起動を確認
+- このMacのローカルブランチは未コミットのまま（次に作業するときは `git fetch` してから）
+- 未確認：iPhone実機

@@ -30,12 +30,12 @@ namespace Tonbi
             if (!gm.hasRun && gm.GetComponent<CoastalPresentation>())
             {
                 bool portrait = cam.aspect < 1.1f;
-                Vector3 eye = bp + new Vector3(7.5f + Mathf.Sin(Time.time * .11f) * .55f, 2.7f, 11.5f);
-                Vector3 right = Vector3.Cross(Vector3.up, (bp-eye).normalized).normalized;
-                Vector3 target = bp - (portrait ? Vector3.up * 1.1f : right * 2.3f);
-                transform.position = Vector3.Lerp(transform.position, eye, Mathf.Min(1,rdt*3));
-                transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(target-transform.position), Mathf.Min(1,rdt*3));
-                cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, portrait ? 47 : 40, Mathf.Min(1,rdt*3));
+                Vector3 ahead = bird.transform.forward; ahead.y = 0; ahead.Normalize();
+                Vector3 side = Vector3.Cross(Vector3.up, ahead);
+                transform.position = bp - ahead * (portrait ? 15f : 11f) + side * 3.5f + Vector3.up * 5f;
+                Vector3 titleLook = bp + ahead * 12f - side * (portrait ? 0f : 5f) - Vector3.up * (portrait ? 5.5f : 2.5f);
+                transform.rotation = Quaternion.LookRotation(titleLook - transform.position);
+                cam.fieldOfView = portrait ? 62f : 52f;
                 pos = transform.position; return;
             }
             Vector3 fwd = BirdController.Forward(bird.yaw, bird.pitch);
@@ -44,6 +44,8 @@ namespace Tonbi
             float walkK = bird.walkK;   // on foot: camera comes in close and low behind the hen-walking kite
             dist = Mathf.Lerp(dist, 7.5f, walkK);
             Vector3 chase = bp - fwd * dist + Vector3.up * Mathf.Lerp(Mathf.Lerp(3.2f, 2f, speedK), 2.7f, walkK) + transform.right * (-bird.roll * 1.6f);
+            float high = (1f - walkK) * Mathf.InverseLerp(8f, 55f, bp.y);          // hawk's-eye: the higher you are, the more you look down
+            dist += 2.5f * high; chase = bp - fwd * dist + Vector3.up * (Mathf.Lerp(Mathf.Lerp(3.2f, 2f, speedK), 2.7f, walkK) + 4.5f * high) + transform.right * (-bird.roll * 1.6f);
             if (zoom > 0.02f && cineHuman)
             {
                 if (!cineLock) { cineLock = true; Vector3 side = Vector3.Cross(Vector3.up, fwd).normalized; cineCP = cineHuman.transform.position + Vector3.up * 2.2f + side * 7f - fwd * 6f; }
@@ -54,7 +56,7 @@ namespace Tonbi
             else
             {
                 pos = Vector3.Lerp(pos, chase, Mathf.Min(1, rdt * 6f));
-                lookTarget = bp + fwd * 14f;
+                lookTarget = bp + fwd * 14f + Vector3.down * (3f + 8f * high) * (1f - walkK);
                 cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 65f + speedK * 14f + (bird.diving ? 8f : 0f), Mathf.Min(1, rdt * 5));
             }
             shake = Mathf.Max(0, shake - rdt * 2.2f);

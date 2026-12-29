@@ -104,18 +104,41 @@ namespace Tonbi
                     if (stateT <= 0) { state = HState.Walk; transform.localScale = Vector3.one * height; }
                     break;
                 case HState.Stun:
-                    stateT -= dt; jump = Mathf.Max(0, jump - dt * 1.6f); gp.y = Mathf.Sin(jump * Mathf.PI) * 0.9f;
+                    stateT -= dt; jump = Mathf.Max(0, jump - dt * 1.6f); gp.y = Mathf.Sin(jump * Mathf.PI) * 0.6f;
+                    if (stateT < StunT - LookHandT) yaw = Mathf.LerpAngle(yaw * Mathf.Rad2Deg, toB * Mathf.Rad2Deg, Mathf.Min(1, 8 * dt)) * Mathf.Deg2Rad;
+                    if (stateT < StunT - LookUpT)
+                    {
+                        gp += new Vector3(Mathf.Sin(yaw), 0, Mathf.Cos(yaw)) * (2.2f * dt);
+                        gp.x = Mathf.Clamp(gp.x, xRange.x, xRange.y); gp.z = Mathf.Clamp(gp.z, zRange.x, zRange.y);
+                    }
                     if (stateT <= 0) { state = HState.Walk; gp.y = 0; act = HAct.Walk; actT = Random.Range(3f, 5f); SetBadge(null, Color.white); }
                     break;
             }
             transform.position = gp; transform.rotation = Quaternion.Euler(0, yaw * Mathf.Rad2Deg, 0);
-            if (umbrella && umbrella.activeSelf != (WeatherSystem.Rain > 0.5f)) umbrella.SetActive(WeatherSystem.Rain > 0.5f);
+            PoseUmbrella(dt, WeatherSystem.Rain > 0.5f);
             if (badge && badge.gameObject.activeSelf && Camera.main) badge.transform.rotation = Camera.main.transform.rotation;
         }
 
-        public void Stun() { state = HState.Stun; stateT = 0.9f; jump = 1; respawnT = Random.Range(5f, 7.5f); SetBadge("あっ", Color.yellow); }
+        public void Stun() { state = HState.Stun; stateT = StunT; jump = 0.35f; respawnT = Random.Range(2.5f, 5f); SetBadge("あっ", Color.yellow); }
         public void ResetHuman() { state = HState.Walk; awareness = 0; act = HAct.Walk; actT = Random.Range(2f, 5f); transform.localScale = Vector3.one * height; SetBadge(null, Color.white); }
         public float Yaw => yaw;
+        public const float LookHandT = 0.9f, LookUpT = 1.7f, StunT = 3.4f;
+        float umbY = -1f;
+
+        /// <summary>Held beside the head in the left hand; dropped on the sand when the snack is snatched.</summary>
+        public void PoseUmbrella(float dt, bool rain)
+        {
+            var rig = GetComponent<HumanRig>(); if (rig) rig.holdUmbrella = umbrella && rain;
+            if (!umbrella) return;
+            if (umbrella.activeSelf != rain) umbrella.SetActive(rain);
+            var u = umbrella.transform; if (umbY < 0f) umbY = u.localPosition.y;
+            bool drop = state == HState.Stun;
+            Vector3 to = drop ? new Vector3(-1.5f, 0.55f, 0f) : new Vector3(-0.3f, umbY - 0.4f, 0.25f);
+            u.localScale = new Vector3(0.65f, 1f, 0.65f);
+            float k = drop ? Mathf.Min(1f, dt * 6f) : 1f;
+            u.localPosition = Vector3.Lerp(u.localPosition, to, k);
+            u.localRotation = Quaternion.Slerp(u.localRotation, drop ? Quaternion.Euler(0f, 0f, 112f) : Quaternion.identity, k);
+        }
 
         void SetBadge(string t, Color c)
         {

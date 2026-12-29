@@ -9,10 +9,10 @@ namespace Tonbi
     {
         public static NatureLife Instance;
         enum Kind { Mouse, Moth, Fish }
-        class Prey { public Kind kind; public Transform t; public Vector3 home, pos; public float heading, timer, phase; public bool gone, hiding;
-                     public Transform[] wings; public Vector3[] wp; public Quaternion[] wr; }
+        class Prey { public Kind kind; public Transform t; public Vector3 home, pos; public float heading, timer, phase; public bool gone, hiding, sniff;
+                     public Transform[] wings; public float[] wingSide; public Quaternion[] wr; }
         class Shoal { public Vector3 pos; public float heading; public Transform t; public Transform[] shadows; public float[] ph; }
-        class Walker { public Transform root; public Transform[] limbs; public Quaternion[] rest; public float x, dir, speed, lane, pause, step; }
+        class Walker { public Transform root; public HumanRig rig; public float x, dir, speed, lane, pause; }
 
         readonly List<Prey> prey = new List<Prey>();
         readonly List<Shoal> shoals = new List<Shoal>();
@@ -28,8 +28,8 @@ namespace Tonbi
         {
             root = new GameObject("Nature life").transform;
             PlaceFuji(); BuildMeadow(); BuildShoals(); BuildWalkers();
-            for (int i = 0; i < 10; i++) AddPrey(Kind.Mouse, "Mountain_Mouse", 1.5f);
-            for (int i = 0; i < 10; i++) AddPrey(Kind.Moth, "Mountain_Hawkmoth", 1.4f);
+            for (int i = 0; i < 10; i++) AddMouse();
+            for (int i = 0; i < 10; i++) AddMoth();
         }
 
         // ------------------------------------------------------------ scenery
@@ -74,27 +74,7 @@ namespace Tonbi
 
         void BuildMeadow()
         {
-            var k = new MeshKit();
-            Color grass = new Color(.34f, .55f, .24f), dry = new Color(.55f, .62f, .28f), rock = new Color(.50f, .49f, .46f);
-            k.Box(new Vector3(0f, .02f, 389f), new Vector3(520f, .06f, 196f), grass, Matrix4x4.identity);
-            for (int i = 0; i < 900; i++)
-            {
-                Vector3 p = new Vector3(Range(-175f, 175f), 0f, Range(296f, 436f));
-                Color c = Color.Lerp(new Color(.20f, .42f, .16f), dry, Rnd());
-                for (int b = 0; b < 3; b++)
-                {
-                    Vector3 q = p + new Vector3(Range(-.8f, .8f), 0f, Range(-.8f, .8f));
-                    k.Loft(new[] { new Ring(q, .28f, .12f, c), new Ring(q + new Vector3(Range(-.3f, .3f), Range(.7f, 1.3f), 0f), .02f, .02f, c) }, 0, 4, Matrix4x4.identity);
-                }
-            }
-            for (int i = 0; i < 34; i++)
-                k.Ellipsoid(new Vector3(Range(-170f, 170f), .2f, Range(300f, 432f)), new Vector3(Range(.8f, 2.2f), Range(.5f, 1.2f), Range(.8f, 2f)), rock, Matrix4x4.identity, 5, 8);
-            MeshKit.Make("Satoyama meadow", root, k, TonbiMat.Lit(.05f));
-            var fk = new MeshKit();
-            Color[] petals = { new Color(1f, .93f, .35f), new Color(1f, .62f, .72f), new Color(.97f, .97f, 1f) };
-            for (int i = 0; i < 420; i++)
-                fk.Ellipsoid(new Vector3(Range(-170f, 170f), .55f, Range(296f, 440f)), new Vector3(.3f, .18f, .3f), petals[i % 3], Matrix4x4.identity, 3, 5);
-            MeshKit.Make("Meadow flowers", root, fk, TonbiMat.Lit(.05f));
+            BuildMeadowFloor(); PlantMeadow();
 
             // wooded hills behind the meadow: peaked mounds bristling with cedar tips
             var hk = new MeshKit();
@@ -127,113 +107,165 @@ namespace Tonbi
             }
         }
 
-        // ------------------------------------------------------------ models
-        /// <summary>Loads an FBX into a holder whose longest side is size metres and whose nose (if named) points to +Z.</summary>
-        Transform Model(string name, float size, string noseName, string bodyName)
+        void BuildMeadowFloor()
         {
-            var src = Resources.Load<GameObject>("Models/" + name);
-            if (!src) { Debug.LogError("[Tonbi] missing model " + name); return null; }
-            var holder = new GameObject(name).transform; holder.SetParent(root, false);
-            var m = Instantiate(src, holder).transform;
-            var rs = m.GetComponentsInChildren<Renderer>();
-            if (rs.Length == 0) return holder;
-            Bounds b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
-            float k = size / Mathf.Max(.001f, Mathf.Max(b.size.x, b.size.y, b.size.z));
-            Renderer nose = null, body = null;
-            foreach (var r in rs) { if (noseName != null && r.name == noseName) nose = r; if (bodyName != null && r.name == bodyName) body = r; }
-            if (nose && body)
-            {
-                Vector3 d = nose.bounds.center - body.bounds.center; d.y = 0;
-                if (d.sqrMagnitude > 1e-8f) m.rotation = Quaternion.AngleAxis(-Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg, Vector3.up) * m.rotation;
-            }
-            holder.localScale = Vector3.one * k;
-            return holder;
+            const int nx = 105, nz = 41; var k = new MeshKit(); var id = new int[nx, nz];
+            for (int i = 0; i < nx; i++)
+                for (int j = 0; j < nz; j++)
+                {
+                    float x = -260f + i * 5f, z = 291f + j * 4.9f;
+                    Color c = Color.Lerp(new Color(.24f, .42f, .17f), new Color(.52f, .62f, .27f), Mathf.PerlinNoise(x * .045f, z * .045f) * 1.5f - .25f);
+                    float path = Mathf.Abs(z - 362f - Mathf.Sin(x * .035f) * 26f);
+                    c = Color.Lerp(new Color(.62f, .52f, .34f), c, Mathf.InverseLerp(2.5f, 7f, path));
+                    c *= .9f + .2f * Mathf.PerlinNoise(x * .31f, z * .31f); c.a = 1f;
+                    id[i, j] = k.V(new Vector3(x, .06f, z), c);
+                }
+            for (int i = 0; i < nx - 1; i++)
+                for (int j = 0; j < nz - 1; j++) k.Quad(id[i, j], id[i + 1, j], id[i + 1, j + 1], id[i, j + 1], Vector3.up);
+            MeshKit.Make("Satoyama meadow", root, k, Models.Vertex);
         }
 
-        void AddPrey(Kind kind, string model, float size)
+        /// <summary>Grass, pampas grass, flowers and rocks modelled in Blender, merged into a few big meshes.</summary>
+        void PlantMeadow()
         {
-            string nose = kind == Kind.Mouse ? "Mouse_nose" : kind == Kind.Moth ? "Moth_head" : "Tail_fork";
-            string body = kind == Kind.Mouse ? "Mouse_body" : kind == Kind.Moth ? "Moth_body" : "Fish_body";
-            var t = Model(model, size, nose, body); if (!t) return;
-            if (kind == Kind.Fish) t.GetChild(0).rotation = Quaternion.Euler(0, 180f, 0) * t.GetChild(0).rotation;   // tail was used as the marker
-            var p = new Prey { kind = kind, t = t, phase = Rnd() * 6.28f };
-            if (kind == Kind.Moth)
+            Scatter("Grass", 1300, 1.3f, 2.4f, 0f); Scatter("Susuki", 190, 1f, 1.6f, 1f); Scatter("FlowerW", 16, 1.2f, 1.8f, 0f);
+            Scatter("FlowerY", 16, 1.2f, 1.8f, 0f); Scatter("FlowerP", 12, 1.2f, 1.8f, 0f); Scatter("Rock", 30, 1f, 2.8f, 0f);
+        }
+        void Scatter(string veg, int count, float s0, float s1, float clump)
+        {
+            var src = Resources.Load<GameObject>("Models/D107_Veg_" + veg);
+            var mf = src ? src.GetComponentInChildren<MeshFilter>() : null;
+            if (!mf || !mf.sharedMesh.isReadable) { Debug.LogError("[Tonbi] vegetation not readable " + veg); return; }
+            var basis = mf.transform.localToWorldMatrix;
+            var chunks = new List<CombineInstance>[4]; for (int i = 0; i < 4; i++) chunks[i] = new List<CombineInstance>();
+            for (int i = 0; i < count; i++)
             {
-                var w = new List<Transform>();
-                foreach (var c in t.GetComponentsInChildren<Transform>()) if (c.name.Contains("wing")) w.Add(c);
-                p.wings = w.ToArray(); p.wp = new Vector3[w.Count]; p.wr = new Quaternion[w.Count];
-                for (int i = 0; i < w.Count; i++) { p.wp[i] = w[i].localPosition; p.wr[i] = w[i].localRotation; }
+                Vector3 p = new Vector3(Range(-180f, 180f), 0f, Range(296f, 440f));
+                if (clump > 0f) p = new Vector3(Mathf.Round(p.x / 30f) * 30f + Range(-9f, 9f), 0f, p.z);
+                var m = Matrix4x4.TRS(p, Quaternion.Euler(0, Rnd() * 360f, 0), Vector3.one * Range(s0, s1));
+                chunks[Mathf.Clamp((int)((p.x + 180f) / 90f), 0, 3)].Add(new CombineInstance { mesh = mf.sharedMesh, transform = m * basis });
             }
-            prey.Add(p); if (kind != Kind.Fish) Respawn(p);
+            foreach (var list in chunks)
+            {
+                if (list.Count == 0) continue;
+                var mesh = new Mesh { name = veg, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                mesh.CombineMeshes(list.ToArray(), true, true);
+                var go = new GameObject("Veg " + veg); go.transform.SetParent(root, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var r = go.AddComponent<MeshRenderer>(); r.sharedMaterial = Models.Vertex; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+        }
+
+        // ------------------------------------------------------------ prey
+        void AddMouse()
+        {
+            var p = new Prey { kind = Kind.Mouse, phase = Rnd() * 6.28f };
+            p.t = new GameObject("Field mouse").transform; p.t.SetParent(root, false);
+            var go = Models.Spawn("D107_Mouse", p.t); if (!go) return;
+            go.transform.localScale *= 1.9f / Mathf.Max(.01f, Models.BoundsOf(go).size.z);
+            var b = Models.BoundsOf(go); go.transform.position += new Vector3(0, -b.min.y, 0);
+            var legs = new List<Transform>();
+            foreach (var n in new[] { "LegFL", "LegFR", "LegBL", "LegBR" }) { var f = Models.Find(go, n); if (f) legs.Add(Models.Pivot("j" + n, f.transform, go.transform, p.t)); }
+            var tail = Models.Find(go, "Tail");
+            if (tail) legs.Add(Models.Pivot("jTail", tail.transform, go.transform, p.t));
+            p.wings = legs.ToArray(); prey.Add(p); Respawn(p);
+        }
+        void AddMoth()
+        {
+            var p = new Prey { kind = Kind.Moth, phase = Rnd() * 6.28f };
+            p.t = new GameObject("Hawk moth").transform; p.t.SetParent(root, false);
+            var go = Models.Spawn("D107_Moth", p.t); if (!go) return;
+            go.transform.localScale *= 2.2f / Mathf.Max(.01f, Models.BoundsOf(go).size.x);
+            var b = Models.BoundsOf(go); go.transform.position -= b.center;
+            var w = new List<Transform>(); var side = new List<float>();
+            foreach (var n in new[] { "WingFL", "WingHL", "WingFR", "WingHR" })
+            {
+                var f = Models.Find(go, n); if (!f) continue;
+                var j = Models.Pivot("j" + n, f.transform, go.transform, p.t);
+                side.Add(Mathf.Sign(p.t.InverseTransformPoint(f.GetComponent<Renderer>().bounds.center).x)); w.Add(j);
+            }
+            p.wings = w.ToArray(); p.wingSide = side.ToArray(); p.wr = new Quaternion[w.Count];
+            for (int i = 0; i < w.Count; i++) p.wr[i] = w[i].localRotation;
+            prey.Add(p); Respawn(p);
+        }
+        void AddShoalFish()
+        {
+            var p = new Prey { kind = Kind.Fish, phase = Rnd() * 6.28f };
+            p.t = new GameObject("Shoal fish").transform; p.t.SetParent(root, false);
+            var go = Models.Spawn("D107_Fish", p.t); if (go) go.transform.localScale *= 1.6f / Mathf.Max(.01f, Models.BoundsOf(go).size.z);
+            prey.Add(p);
         }
 
         void Respawn(Prey p)
         {
             p.gone = false; p.hiding = false; p.t.gameObject.SetActive(true);
             p.home = new Vector3(Range(-130f, 130f), 0f, Range(305f, 415f));
-            p.pos = p.home + (p.kind == Kind.Moth ? Vector3.up * Range(3f, 8f) : Vector3.up * .05f);
+            p.pos = p.home + (p.kind == Kind.Moth ? Vector3.up * Range(3f, 8f) : Vector3.up * .08f);
             p.heading = Rnd() * 360f; p.timer = Range(2f, 6f);
         }
 
         // ------------------------------------------------------------ fish shadows
-        void BuildShoals()
+        static Mesh ShadowQuad()
         {
-            var k = new MeshKit(); Color c = new Color(.01f, .13f, .17f, .72f);
-            const int n = 14; int mid = k.V(new Vector3(0, 0, .1f), c);
+            const int n = 10; var v = new Vector3[n * 2]; var uv = new Vector2[n * 2]; var tri = new List<int>();
             for (int i = 0; i < n; i++)
             {
-                float a = i * Mathf.PI * 2f / n;
-                k.V(new Vector3(Mathf.Cos(a) * .32f, 0, Mathf.Sin(a) * 1.0f), c);
+                float t = i / (float)(n - 1);                       // 0 head (+Z) -> 1 tail
+                v[i * 2] = new Vector3(-.5f, 0, .5f - t); v[i * 2 + 1] = new Vector3(.5f, 0, .5f - t);
+                uv[i * 2] = new Vector2(0, t); uv[i * 2 + 1] = new Vector2(1, t);
+                if (i < n - 1) { int a = i * 2; tri.AddRange(new[] { a, a + 1, a + 2, a + 2, a + 1, a + 3 }); }
             }
-            for (int i = 0; i < n; i++) k.Tri(mid, 1 + i, 1 + (i + 1) % n, Vector3.up);
-            k.Tri(k.V(new Vector3(0, 0, -.85f), c), k.V(new Vector3(.35f, 0, -1.45f), c), k.V(new Vector3(-.35f, 0, -1.45f), c), Vector3.up);
-            Mesh mesh = k.ToMesh("FishShadow");
-            var mat = new Material(Shader.Find("Sprites/Default"));
+            var m = new Mesh { name = "FishShadow", vertices = v, uv = uv, triangles = tri.ToArray() }; m.RecalculateBounds(); m.RecalculateNormals(); return m;
+        }
+        void BuildShoals()
+        {
+            var mesh = ShadowQuad();
+            var mat = new Material(Resources.Load<Shader>("TonbiShaders/FishShadow"));
+            mat.mainTexture = Resources.Load<Texture2D>("Models/D107_FishShadow");
+            var block = new MaterialPropertyBlock();
             for (int s = 0; s < 7; s++)
             {
                 float x = -180f + s * 60f;
-                var sh = new Shoal { pos = new Vector3(x, .03f, CoastalEnvironment.ShoreZ(x) - Range(18f, 70f)), heading = Rnd() * 360f, shadows = new Transform[11], ph = new float[11] };
+                var sh = new Shoal { pos = new Vector3(x, .06f, CoastalEnvironment.ShoreZ(x) - Range(30f, 75f)), heading = Rnd() * 360f, shadows = new Transform[13], ph = new float[13] };
                 sh.t = new GameObject("Shoal").transform; sh.t.SetParent(root, false);
                 for (int i = 0; i < sh.shadows.Length; i++)
                 {
                     var g = new GameObject("Shadow"); g.transform.SetParent(sh.t, false);
-                    g.AddComponent<MeshFilter>().sharedMesh = mesh; g.AddComponent<MeshRenderer>().sharedMaterial = mat;
-                    g.transform.localPosition = new Vector3(Range(-5f, 5f), 0, Range(-6f, 6f));
-                    g.transform.localScale = Vector3.one * Range(.7f, 1.5f);
-                    sh.shadows[i] = g.transform; sh.ph[i] = Rnd() * 6.28f;
+                    g.AddComponent<MeshFilter>().sharedMesh = mesh;
+                    var r = g.AddComponent<MeshRenderer>(); r.sharedMaterial = mat; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    block.SetFloat("_Phase", Rnd() * 6.28f); r.SetPropertyBlock(block);
+                    sh.ph[i] = Rnd() * 6.28f;
+                    g.transform.localPosition = new Vector3(Range(-6f, 6f), 0, Range(-8f, 8f));
+                    float len = Range(3.4f, 5.4f); g.transform.localScale = new Vector3(len * .48f, 1f, len);
+                    sh.shadows[i] = g.transform;
                 }
                 shoals.Add(sh);
-                AddPrey(Kind.Fish, "Sea_Fish", 1.1f);
-                if (prey.Count > 0 && prey[prey.Count - 1].kind == Kind.Fish) prey[prey.Count - 1].timer = 0f;
+                AddShoalFish();
             }
         }
 
-        static readonly string[] SwimmerNames = { "Man30", "Woman30", "Man50", "Woman50" };
-        static readonly float[] SwimmerHeights = { 1.93f, 1.79f, 1.89f, 1.76f };
-
-        // ------------------------------------------------------------ swimmers on the beach (scenery, never targets)
+        // ------------------------------------------------------------ walkers on the beach (scenery, never targets)
         void BuildWalkers()
         {
             for (int i = 0; i < 10; i++)
             {
-                string who = SwimmerNames[i % SwimmerNames.Length];
-                var src = Resources.Load<GameObject>("Models/D107_" + who);
-                var tex = Resources.Load<Texture2D>("Models/D107_" + who + "_tex");
-                if (!src) { Debug.LogError("[Tonbi] missing swimmer " + who); continue; }
-                var holder = new GameObject("Swimmer").transform; holder.SetParent(root, false);
-                var m = Instantiate(src, holder).transform;
-                var rs = m.GetComponentsInChildren<Renderer>();
-                if (tex) foreach (var r in rs) { var mt = r.material; mt.mainTexture = tex; mt.color = Color.white; if (mt.HasProperty("_Glossiness")) mt.SetFloat("_Glossiness", .08f); }
-                Bounds b = rs[0].bounds; foreach (var r in rs) b.Encapsulate(r.bounds);
-                holder.localScale = Vector3.one * (SwimmerHeights[i % SwimmerHeights.Length] / Mathf.Max(.5f, b.size.y));
-                var limbs = new List<Transform>(); var rest = new List<Quaternion>();
-                foreach (var n in new[] { "LegL", "LegR", "ArmL", "ArmR" })
-                    foreach (var c in m.GetComponentsInChildren<Transform>())
-                        if (c.name.Contains(n)) { limbs.Add(c); rest.Add(c.localRotation); break; }
-                walkers.Add(new Walker { root = holder, limbs = limbs.ToArray(), rest = rest.ToArray(), x = -160f + i * 34f + Range(-8f, 8f),
-                    dir = Rnd() < .5f ? -1f : 1f, speed = Range(1.0f, 1.7f), lane = Range(4f, 13f), step = Rnd() * 6f });
+                var go = new GameObject("Beach walker"); go.transform.SetParent(root, false);
+                var rig = go.AddComponent<HumanRig>(); rig.female = i % 2 == 1; rig.autoAnimate = false;
+                rig.root = new GameObject("Model").transform; rig.root.SetParent(go.transform, false); rig.root.localScale = Vector3.one * 1.4f;
+                if (!SwimsuitSkin.Apply(rig, i)) continue;
+                walkers.Add(new Walker { root = go.transform, rig = rig, x = -160f + i * 34f + Range(-8f, 8f),
+                    dir = Rnd() < .5f ? -1f : 1f, speed = Range(1.0f, 1.9f), lane = Range(4f, 13f) });
             }
         }
+
+        /// <summary>Everything that can be hunted right now, for the hawk-eye markers.</summary>
+        public void Targets(List<KeyValuePair<Vector3, string>> list)
+        {
+            foreach (var p in prey)
+                if (!p.gone && !p.hiding) list.Add(new KeyValuePair<Vector3, string>(p.pos, p.kind == Kind.Mouse ? "Mouse" : p.kind == Kind.Moth ? "Moth" : "Fish"));
+        }
+
+        public int WalkerCount { get { return walkers.Count; } }
 
         // ------------------------------------------------------------ simulation
         public int MouseCount, MothCount, ShoalCount;
@@ -274,12 +306,22 @@ namespace Tonbi
                 else if (p.kind == Kind.Mouse)
                 {
                     p.timer -= dt;
-                    if (p.timer <= 0f) { p.hiding = !p.hiding; p.timer = p.hiding ? Range(1f, 2.5f) : Range(2.5f, 5f); p.heading = Rnd() * 360f; p.t.gameObject.SetActive(!p.hiding); }
+                    if (p.timer <= 0f)
+                    {   // scurry -> stop and sniff -> sometimes slip into the grass
+                        if (p.hiding) { p.hiding = false; p.sniff = false; p.timer = Range(2f, 4f); }
+                        else if (!p.sniff) { p.sniff = true; p.timer = Range(.7f, 1.8f); }
+                        else { p.sniff = false; p.hiding = Rnd() < .25f; p.timer = p.hiding ? Range(1f, 2f) : Range(1.5f, 4f); }
+                        p.heading = Rnd() * 360f; p.t.gameObject.SetActive(!p.hiding);
+                    }
                     if (p.hiding) continue;
                     if (Vector3.Distance(p.pos, p.home) > 9f) p.heading = Mathf.Atan2(p.home.x - p.pos.x, p.home.z - p.pos.z) * Mathf.Rad2Deg;
-                    p.pos += Quaternion.Euler(0, p.heading, 0) * Vector3.forward * 3.2f * dt;
-                    p.t.position = p.pos + Vector3.up * Mathf.Abs(Mathf.Sin(now * 14f + p.phase)) * .12f;
-                    p.t.rotation = Quaternion.Euler(0, p.heading, 0);
+                    if (!p.sniff) p.pos += Quaternion.Euler(0, p.heading, 0) * Vector3.forward * 4.2f * dt;
+                    float run = p.sniff ? 0f : Mathf.Sin(now * 24f + p.phase);
+                    p.t.position = p.pos + Vector3.up * Mathf.Abs(run) * .14f;
+                    float nod = p.sniff ? -14f + Mathf.Sin(now * 11f) * 4f : run * 5f;
+                    p.t.rotation = Quaternion.Slerp(p.t.rotation, Quaternion.Euler(nod, p.heading, 0), dt * 14f);
+                    for (int i = 0; i < p.wings.Length; i++)
+                        p.wings[i].localRotation = i < 4 ? Quaternion.Euler(run * (i < 2 ? 42f : -42f), 0, 0) : Quaternion.Euler(0, Mathf.Sin(now * 5f + p.phase) * 18f, 0);
                 }
                 else
                 {
@@ -287,14 +329,9 @@ namespace Tonbi
                     if (Vector3.Distance(new Vector3(p.pos.x, 0, p.pos.z), p.home) > 14f) p.heading = Mathf.Atan2(p.home.x - p.pos.x, p.home.z - p.pos.z) * Mathf.Rad2Deg;
                     p.pos += Quaternion.Euler(0, p.heading, 0) * Vector3.forward * 4f * dt;
                     p.pos.y = Mathf.Clamp(p.pos.y + Mathf.Sin(now * 4.3f + p.phase) * 3f * dt, 2f, 10f);
-                    p.t.position = p.pos; p.t.rotation = Quaternion.Euler(0, p.heading, 0);
-                    float flap = Mathf.Sin(now * 30f + p.phase) * 48f;
-                    for (int i = 0; i < p.wings.Length; i++)
-                    {
-                        var w = p.wings[i]; w.localPosition = p.wp[i]; w.localRotation = p.wr[i];
-                        float side = w.name.Contains("-1") ? -1f : 1f;
-                        w.RotateAround(p.t.position, p.t.forward, flap * side);
-                    }
+                    p.t.position = p.pos; p.t.rotation = Quaternion.Euler(-22f, p.heading, Mathf.Sin(now * 3f + p.phase) * 12f);
+                    float flap = Mathf.Sin(now * 26f + p.phase) * 52f + 8f;
+                    for (int i = 0; i < p.wings.Length; i++) p.wings[i].localRotation = p.wr[i] * Quaternion.Euler(0, 0, flap * p.wingSide[i]);
                 }
 
                 if (!canCatch || SegDist(t0, t1, p.pos) > 3.1f) continue;
@@ -310,23 +347,17 @@ namespace Tonbi
                 if (w.pause > 0f) w.pause -= dt;
                 else
                 {
-                    w.x += w.dir * w.speed * dt; w.step += dt * w.speed * 4.2f;
+                    w.x += w.dir * w.speed * dt;
                     if (Mathf.Abs(w.x) > 175f) w.dir = -Mathf.Sign(w.x);
                     if (Rnd() < dt * .06f) w.pause = Range(2f, 4.5f);
                     else if (Rnd() < dt * .03f) w.dir = -w.dir;
                 }
                 float z = CoastalEnvironment.ShoreZ(w.x) + w.lane;
-                Vector3 next = new Vector3(w.x, 0f, z), move = new Vector3(w.dir, 0f, CoastalEnvironment.ShoreZ(w.x + w.dir) - CoastalEnvironment.ShoreZ(w.x));
-                w.root.position = next;
+                Vector3 move = new Vector3(w.dir, 0f, CoastalEnvironment.ShoreZ(w.x + w.dir) - CoastalEnvironment.ShoreZ(w.x));
+                w.root.position = new Vector3(w.x, 0f, z);
                 w.root.rotation = Quaternion.Slerp(w.root.rotation, w.pause > 0f ? Quaternion.Euler(0, 180f, 0) : Quaternion.LookRotation(move), dt * 6f);
-                float swing = w.pause > 0f ? 0f : Mathf.Sin(w.step) * 28f;
-                for (int i = 0; i < w.limbs.Length; i++)
-                {
-                    var l = w.limbs[i]; l.localRotation = w.rest[i];
-                    float a = (i == 0 || i == 3) ? swing : -swing;
-                    if (w.pause > 0f && i == 3) l.Rotate(w.root.forward, 140f + Mathf.Sin(now * 8f) * 20f, Space.World);   // wave
-                    else l.Rotate(w.root.right, a, Space.World);
-                }
+                w.rig.Animate(dt, HState.Walk, HAct.Walk);
+                if (w.pause > 0f && w.rig.armRU) w.rig.armRU.localRotation = Quaternion.Euler(0, 0, 148f + Mathf.Sin(now * 8f) * 18f);   // wave at the bird
             }
         }
 

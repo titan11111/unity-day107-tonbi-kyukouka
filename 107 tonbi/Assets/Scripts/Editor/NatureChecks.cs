@@ -61,6 +61,16 @@ namespace Tonbi.EditorTools
             var first = (Transform)walkers[0].GetType().GetField("root").GetValue(walkers[0]);
             var w = first.position;
             Shot("people", w + new Vector3(2.5f, 1.8f, -5f), w + Vector3.up);
+            gm.bird.transform.position = new Vector3(400, 80, 100); var hm = gm.bird.GetComponentInChildren<Renderer>(); var hp = gm.humans[0].transform;
+            foreach (var hr in GameObject.FindObjectsByType<Renderer>(FindObjectsSortMode.None)) if (hr.transform.root == gm.bird.transform.root && hr.transform.IsChildOf(gm.bird.transform)) hr.enabled = false;
+            var kite = GameObject.FindFirstObjectByType<HawkModel>(); if (kite) kite.gameObject.SetActive(false); var rs = gm.GetComponent<RealismSetup>();
+            log.AppendLine("dressed=" + (rs ? rs.dressed : -1) + " humans=" + gm.humans.Count);
+            Shot("target", hp.position + hp.forward * 4.5f + Vector3.up * 2.2f, hp.position + Vector3.up * 1.2f);
+            Shot("target_side", hp.position + hp.right * 4.5f + Vector3.up * 1.6f, hp.position + Vector3.up * 1.2f);
+            object moth = null; foreach (var p in list) if (p.GetType().GetField("kind").GetValue(p).ToString() == "Moth") { moth = p; break; }
+            var mo = (Transform)moth.GetType().GetField("t").GetValue(moth); mo.gameObject.SetActive(true);
+            Shot("moth", mo.position + new Vector3(1.5f, 2f, -2.5f), mo.position);
+            Shot("surf", new Vector3(20, 9, CoastalEnvironment.ShoreZ(20) + 12), new Vector3(0, 0, CoastalEnvironment.ShoreZ(0) - 14));
             Shot("meadow", new Vector3(0, 16, 275), new Vector3(0, 0, 350));
             Shot("sea", new Vector3(-60, 30, -5), new Vector3(-60, 0, CoastalEnvironment.ShoreZ(-60) - 45));
             var fg = GameObject.Find("Mt Fuji (snow cap)"); var cols = fg.GetComponent<MeshFilter>().sharedMesh.colors;

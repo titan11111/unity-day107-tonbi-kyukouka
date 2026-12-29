@@ -4,10 +4,13 @@ namespace Tonbi
     public class HumanRig : MonoBehaviour
     {
         public Transform root, armLU, armLF, armRU, armRF, legL, legR, head, pony, handR;
+        public Transform shinL, shinR;          // knees (swimsuit models)
         public bool female, autoAnimate;
         public int reactionKind = -1;               // >= 0: ending-theatre pose
         public float restArm = 8f;
         float phase, t, speedSm; Vector3 last; bool init;
+        public float stunAge;                   // seconds since the snack was taken
+        public bool holdUmbrella;
 
         void Update() { if (!autoAnimate) return; var ai = GetComponent<HumanAI>(); Animate(Time.deltaTime, ai ? ai.state : HState.Walk, ai ? ai.act : HAct.Walk); }
 
@@ -29,6 +32,8 @@ namespace Tonbi
             float auL = -sw * 26f, auR = sw * 26f, afL = -8f - 12f * mv, afR = -8f - 12f * mv;
             float zL = -restArm, zR = restArm;
             float hx = 0f, rootY = Mathf.Sin(t * 2f) * 0.004f, rootRx = 0f, rootRy = female ? sw * 7f : sw * 3f;
+
+            stunAge = st == HState.Stun ? stunAge + dt : 0f;
 
             if (reactionKind >= 0)
             {
@@ -58,9 +63,18 @@ namespace Tonbi
             }
             else if (st == HState.Dodge) { auL = auR = -165f; afL = afR = -10f; lL = 18f; lR = -18f; }
             else if (st == HState.Guard) { auR = -150f + 40f * Mathf.Sin(t * 14f); afR = -30f; auL = -60f; afL = -90f; hx = -5f; }
-            else if (st == HState.Stun) { auR = -150f + Mathf.Sin(t * 12f) * 25f; auL = -150f - Mathf.Sin(t * 12f) * 25f; rootRx = -10f; hx = -15f; }
+            else if (st == HState.Stun)
+            {
+                if (stunAge < HumanAI.LookHandT) { auR = -30f; afR = -85f; auL = -8f; afL = -10f; hx = 22f; }                    // stares at the empty hand
+                else if (stunAge < HumanAI.LookUpT) { auR = -12f; afR = -30f; auL = -12f; afL = -30f; zL = -16f; zR = 16f; hx = -15f; rootRx = -6f; }  // looks up at the kite
+                else { auR = -55f + Mathf.Sin(t * 15f) * 16f; afR = -95f - Mathf.Sin(t * 15f) * 20f; hx = -8f; rootRx = 12f; }       // shakes a fist and chases
+            }
+            if (holdUmbrella && st != HState.Stun) { auL = -35f; afL = -95f; }
 
             Rot(legL, lL, 0f, 0f); Rot(legR, lR, 0f, 0f);
+            float c = Mathf.Cos(phase), kL = Mathf.Max(0f, -c) * 48f * mv + 3f, kR = Mathf.Max(0f, c) * 48f * mv + 3f;   // knee folds while the leg swings forward
+            if (reactionKind == 2) kL = kR = 80f; else if (st == HState.Dodge) kL = kR = 32f; else if (reactionKind >= 0) kL = kR = 8f;
+            Rot(shinL, kL, 0f, 0f); Rot(shinR, kR, 0f, 0f);
             Rot(armLU, auL, 0f, zL); Rot(armRU, auR, 0f, zR);
             Rot(armLF, afL, 0f, 0f); Rot(armRF, afR, 0f, 0f);
             Rot(head, hx, 0f, 0f);

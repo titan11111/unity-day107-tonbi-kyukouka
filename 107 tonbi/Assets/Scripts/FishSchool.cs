@@ -27,14 +27,14 @@ namespace Tonbi
             public Transform t; public MeshFilter mf; public GameObject wake;
             public Vector3 pos, vel; public float heading, timer, panicCool, roll, rollRate;
         }
-        class Splash { public Transform t, column; public float age = 9f, size = 1f; }
+        class Splash { public Transform t; public float age = 9f, size = 1f; }
 
         const int Count = 16;
         const float G = 14f, WaterY = -0.03f;
         readonly List<Fish> fish = new List<Fish>();
         readonly List<Splash> splashes = new List<Splash>();
         readonly Mesh[] meshes = new Mesh[Species.Length];
-        Mesh wakeMesh, ringMesh, columnMesh;
+        Mesh wakeMesh, ringMesh;
         Material mat, foamMat;
         Transform root;
         System.Random rng = new System.Random(1103);
@@ -48,14 +48,26 @@ namespace Tonbi
         void Start()
         {
             root = new GameObject("Sea life").transform;
-            mat = TonbiMat.Lit(.45f); foamMat = TonbiMat.Lit(.05f);
-            for (int i = 0; i < Species.Length; i++) meshes[i] = BuildFish(Species[i]);
-            wakeMesh = BuildWake(); ringMesh = BuildRing(); columnMesh = BuildColumn();
+            mat = Models.Vertex; foamMat = TonbiMat.Lit(.05f);
+            for (int i = 0; i < Species.Length; i++) meshes[i] = BlenderFish(Species[i].len) ?? BuildFish(Species[i]);
+            wakeMesh = BuildWake(); ringMesh = BuildRing();
             for (int i = 0; i < Count; i++) fish.Add(MakeFish(i));
             for (int i = 0; i < 8; i++) splashes.Add(MakeSplash());
         }
 
         // ------------------------------------------------------------ meshes
+        static Mesh BlenderFish(float len)
+        {
+            var src = Resources.Load<GameObject>("Models/D107_Fish"); if (!src) return null;
+            var mf = src.GetComponentInChildren<MeshFilter>(); if (!mf || !mf.sharedMesh.isReadable) return null;
+            var m = Instantiate(mf.sharedMesh); var xf = mf.transform.localToWorldMatrix;
+            var vs = m.vertices; var b = new Bounds(xf.MultiplyPoint3x4(vs[0]), Vector3.zero);
+            for (int i = 0; i < vs.Length; i++) { vs[i] = xf.MultiplyPoint3x4(vs[i]); b.Encapsulate(vs[i]); }
+            float k = len * 1.15f / Mathf.Max(.01f, b.size.z);
+            for (int i = 0; i < vs.Length; i++) vs[i] = (vs[i] - b.center) * k;
+            m.vertices = vs; m.RecalculateNormals(); m.RecalculateBounds(); return m;
+        }
+
         static Mesh BuildFish(Sp s)
         {
             MeshKit k = new MeshKit(); float L = s.len; Color top = s.top, bel = s.belly, fin = Color.Lerp(s.top, Color.black, .25f);
@@ -103,13 +115,6 @@ namespace Tonbi
             return k.ToMesh("SplashRing");
         }
 
-        static Mesh BuildColumn()
-        {
-            MeshKit k = new MeshKit(); Color c = new Color(.92f, .97f, 1f);
-            k.Loft(new Ring[] { new Ring(Vector3.zero, .5f, .5f, c), new Ring(new Vector3(0, .7f, 0), .32f, .32f, c), new Ring(new Vector3(0, 1.3f, 0), .04f, .04f, c) }, 0, 10, Matrix4x4.identity);
-            return k.ToMesh("SplashColumn");
-        }
-
         // ------------------------------------------------------------ spawning
         int PickSpecies()
         {
@@ -137,9 +142,7 @@ namespace Tonbi
             var s = new Splash();
             var go = new GameObject("Splash"); go.transform.SetParent(root, false);
             go.AddComponent<MeshFilter>().sharedMesh = ringMesh; go.AddComponent<MeshRenderer>().sharedMaterial = foamMat;
-            var col = new GameObject("Column"); col.transform.SetParent(go.transform, false);
-            col.AddComponent<MeshFilter>().sharedMesh = columnMesh; col.AddComponent<MeshRenderer>().sharedMaterial = foamMat;
-            s.t = go.transform; s.column = col.transform; go.SetActive(false);
+            s.t = go.transform; go.SetActive(false);
             return s;
         }
 
@@ -166,7 +169,7 @@ namespace Tonbi
         {
             Splash best = splashes[0];
             foreach (var s in splashes) if (s.age > best.age) best = s;
-            best.age = 0f; best.size = size;
+            best.age = 0f; best.size = size; SplashDrops.Burst(p, size);
             best.t.position = new Vector3(p.x, 0f, p.z); best.t.gameObject.SetActive(true);
         }
 
@@ -178,7 +181,7 @@ namespace Tonbi
             float dt = Mathf.Min(gm.SimDt > 0f ? gm.SimDt : Time.deltaTime, 0.05f);
             var bird = gm.bird; Vector3 bp = bird.transform.position;
             bool scare = gm.playing && !bird.Standing && bp.y < 24f;
-            bool canCatch = gm.playing && !bird.Standing && bp.y < 24f;
+            bool canCatch = gm.playing && !bird.Standing && bp.y < 24f && bird.diving;   // same rule as every animal: dive to catch
             Vector3 t0 = bird.prevPos + Vector3.down * 1.1f, t1 = bp + Vector3.down * 1.1f;
 
             foreach (var f in fish)
@@ -201,9 +204,7 @@ namespace Tonbi
                 if (s.age >= 1f) { if (s.t.gameObject.activeSelf) s.t.gameObject.SetActive(false); continue; }
                 s.age += dt * 1.25f;
                 float e = Mathf.Clamp01(s.age);
-                s.t.localScale = Vector3.one * Mathf.Lerp(.7f, 4.2f, 1f - (1f - e) * (1f - e)) * s.size;
-                float h = Mathf.Sin(Mathf.Min(1f, e * 1.7f) * Mathf.PI) * 1.4f * (1f - e * .5f);
-                s.column.localScale = new Vector3(1f - e * .6f, Mathf.Max(.01f, h), 1f - e * .6f);
+                s.t.localScale = Vector3.one * Mathf.Lerp(.5f, 2.6f, 1f - (1f - e) * (1f - e)) * s.size;
             }
         }
 
@@ -263,6 +264,11 @@ namespace Tonbi
 
         // ------------------------------------------------------------ queries
         /// <summary>Nearest visible fish within 150 m of from (for the HUD marker).</summary>
+        public void Targets(List<KeyValuePair<Vector3, string>> list)
+        {
+            foreach (var f in fish) if (f.state != 2) list.Add(new KeyValuePair<Vector3, string>(f.pos, "Fish"));
+        }
+
         public bool Nearest(Vector3 from, out Vector3 pos, out string label, out float dist)
         {
             pos = Vector3.zero; label = ""; dist = 1e9f; bool found = false;

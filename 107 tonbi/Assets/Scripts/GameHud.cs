@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Tonbi
@@ -46,12 +47,14 @@ namespace Tonbi
         {
             if(!gm || !circle)return;Styles();float q=scale,W=Screen.width,H=Screen.height;
             GUI.depth=-10;GUI.DrawTexture(new Rect(0,0,W,H),vignette);
+            if(!gm.playing&&gm.hasRun)Panel(new Rect(0,0,W,H),new Color(.02f,.08f,.13f,.78f),pixel);
             var sound=TonbiAudio.Instance;
             Rect mute=new Rect(safe.xMax-116*q,safe.y+8*q,104*q,44*q);   // >= 44 px touch targets
             if(Button(mute,sound&&sound.Muted?"音 OFF":"音 ON",ink,small)&&sound)sound.ToggleMute();
             Rect call=new Rect(safe.xMax-228*q,safe.y+8*q,104*q,44*q);
             if(Button(call,Touch?"鳴く":"鳴く  C",ink,small))TonbiAudio.Call();
             if(!gm.playing){Overlay();return;}
+            HawkEye();
             float top=safe.y+12*q,left=safe.x+14*q;
             float scoreWidth=Mathf.Min(180*q,safe.width*.30f);
             Panel(new Rect(left,top,scoreWidth,71*q),ink);
@@ -68,13 +71,14 @@ namespace Tonbi
             float y=safe.yMax-34*q;
             Panel(new Rect(left,y,295*q,25*q),ink);
             Text(new Rect(left,y,295*q,25*q),"高度 "+Mathf.RoundToInt(gm.bird.transform.position.y)+"m   速度 "+Mathf.RoundToInt(gm.bird.v*3.6f)+"km/h",tiny);
-            Target();FishMarker();PreyMarker();Controls();
+            Target();Controls();
             if(gm.bird.diving) SpeedLines();
             if(gm.cutT>0)
             {
                 float width=Mathf.Min(safe.width*.86f,560*q),pop=1+Mathf.Sin(Mathf.Clamp01((1.5f-gm.cutT)*5)*Mathf.PI)*.04f;
                 Rect cut=new Rect(W/2-width/2,H*.20f,width,83*q*pop);Panel(cut,new Color(.025f,.10f,.14f,.92f));
                 Text(new Rect(cut.x,cut.y,cut.width,42*q),gm.cutName+" をゲット！",medium,gold);
+                if(gm.cutIcon!=null){float big=92*q*Back(Mathf.Clamp01((1.45f-gm.cutT)/.25f));Bubble(new Vector2(W/2,cut.y-52*q),big,gm.cutIcon,gold);}
                 Text(new Rect(cut.x+8*q,cut.y+40*q,cut.width-16*q,38*q),gm.cutSub,small);
             }
             else if(gm.toastT>0)
@@ -83,31 +87,129 @@ namespace Tonbi
                 Text(new Rect(safe.x,H*.22f+42*q,safe.width,38*q),gm.toastSub,small);
             }
         }
+        readonly Dictionary<string,Texture2D> icons=new Dictionary<string,Texture2D>();
+        Texture2D Icon(string key)
+        {Texture2D t;if(!icons.TryGetValue(key,out t)){t=Resources.Load<Texture2D>("Models/D107_Icon_"+key);icons[key]=t;}return t;}
+        void DrawIcon(Rect r,string key){var t=key!=null?Icon(key):null;if(t)GUI.DrawTexture(r,t,ScaleMode.ScaleToFit);}
+        void Bubble(Vector2 c,float size,string key,Color ring)
+        {
+            Panel(new Rect(c.x-size/2-3*scale,c.y-size/2-3*scale,size+6*scale,size+6*scale),ring,circle);
+            Panel(new Rect(c.x-size/2,c.y-size/2,size,size),new Color(.96f,.98f,1f,.94f),circle);
+            DrawIcon(new Rect(c.x-size*.42f,c.y-size*.42f,size*.84f,size*.84f),key);
+        }
+
+        // ------------------------------------------------------------ title and ending
         void Overlay()
         {
-            float q=scale;bool portrait=safe.height>safe.width*1.1f;bool result=gm.hasRun;
-            float width=Mathf.Min(safe.width*.9f,(portrait?450:420)*q);
-            float height=Mathf.Min(safe.height*.76f,(result?410:360)*q);
-            float x=portrait||result?safe.center.x-width/2:safe.x+safe.width*.055f;
-            float y=result?safe.center.y-height/2:portrait?safe.yMax-height-22*q:safe.center.y-height/2;
-            var card=new Rect(x,y,width,height);Panel(card,ink);
-            Text(new Rect(x+18*q,y+12*q,width-36*q,26*q),result?"F L I G H T   R E P O R T":"S H O N A N   /   B L A C K   K I T E",tiny,gold);
-            if(!result)
+            if(gm.hasRun)Ending();else Title();
+        }
+        void Title()
+        {
+            float q=scale,cx=safe.center.x;bool portrait=safe.height>safe.width*1.1f;
+            float width=Mathf.Min(safe.width*.94f,460*q),left=portrait?cx-width/2:safe.x+safe.width*.04f;
+            float top=safe.y+(portrait?66:14)*q;
+            var head=new Rect(left,top,width,(portrait?146:108)*q);Panel(head,new Color(.02f,.09f,.13f,.62f));
+            Text(new Rect(left,head.y+6*q,width,22*q),"湘南の空、トンビになる。",small,new Color(.8f,.92f,.95f));
+            Text(new Rect(left,head.y+28*q,width,(portrait?66:46)*q),"トンビ急降下",portrait?hero:large,gold);
+            Text(new Rect(left,head.yMax-(portrait?44:32)*q,width,30*q),"鷹の目で、世界を見てみよう",medium);
+
+            float h=(portrait?250:218)*q;var card=new Rect(left,safe.yMax-h-10*q,width,h);Panel(card,ink);
+            string[] step={"①  飛ぶ","②  見つける","③  急降下！"},note={"風に乗って","印が獲物","つかみ取る"};
+            string[][] pics={new string[0],new[]{"Fish","Mouse"},new[]{"Donut"}};
+            float cw=(width-24*q)/3;
+            for(int i=0;i<3;i++)
             {
-                Text(new Rect(x+8*q,y+42*q,width-16*q,94*q),"トンビ急降下",hero);
-                Text(new Rect(x+18*q,y+144*q,width-36*q,35*q),"湘南の空を、かっさらえ。",medium,gold);
-                Text(new Rect(x+22*q,y+198*q,width-44*q,53*q),"背後から狙い、翼を引いて急降下。\n食べ物をつかんだら、風に乗れ。",small);
+                var c=new Rect(card.x+12*q+cw*i+3*q,card.y+10*q,cw-6*q,(portrait?108:88)*q);Panel(c,new Color(1,1,1,.09f));
+                Text(new Rect(c.x,c.y+6*q,c.width,28*q),step[i],small,gold);
+                float sz=(portrait?40:28)*q,iy=c.y+36*q;
+                if(i==0){Text(new Rect(c.x,iy,c.width,sz),"〜 ◀▶ 〜",small,mint);}
+                for(int n=0;n<pics[i].Length;n++)DrawIcon(new Rect(c.center.x-sz*pics[i].Length/2+sz*n,iy,sz,sz),pics[i][n]);
+                Text(new Rect(c.x,c.yMax-28*q,c.width,24*q),note[i],tiny,new Color(.8f,.9f,.92f));
             }
+            float pulse=1+.03f*Mathf.Sin(Time.unscaledTime*4);
+            float bw=(width-44*q)*pulse;var start=new Rect(card.center.x-bw/2,card.yMax-(portrait?116:104)*q,bw,54*q);
+            if(Button(start,"空へ飛び立つ  ›",coral,large))gm.StartGame();
+            Text(new Rect(card.x+8*q,start.yMax+8*q,width-16*q,card.yMax-start.yMax-12*q),(Touch?"左ドラッグ＝かじ取り　「急降下」長押し＝つかむ\n「羽ばたき」＝上昇":"WASD / ドラッグ＝かじ取り　SPACE長押し＝急降下\nF＝羽ばたき"),tiny,new Color(.76f,.85f,.87f));
+        }
+
+        int popped;float endStamp;bool skipped;
+        static float Back(float t){t=Mathf.Clamp01(t)-1;return 1+2.7f*t*t*t+1.7f*t*t;}
+        void Ending()
+        {
+            float q=scale,W=Screen.width,H=Screen.height;
+            if(endStamp!=gm.endedAt){endStamp=gm.endedAt;popped=0;skipped=false;}
+            var haul=gm.haul;int n=haul.Count;
+            float gap=n>0?Mathf.Min(.16f,3.2f/n):0,t=Time.unscaledTime-gm.endedAt-.6f;
+            if(skipped)t=999;
+            float popEnd=gap*n+.35f;
+            float width=Mathf.Min(safe.width*.94f,480*q),left=safe.center.x-width/2,top=safe.y+62*q;
+            Text(new Rect(left,top,width,30*q),"きょうの狩り",medium,new Color(.8f,.93f,.96f));
+            int shown=n==0?0:Mathf.Clamp(Mathf.FloorToInt(t/gap)+1,0,n);if(t<0)shown=0;
+            if(Event.current.type==EventType.Repaint && shown>popped){popped=shown;if(!skipped)TonbiAudio.Play(2,.5f);}
+            Text(new Rect(left,top+30*q,width,64*q),n==0?"0 ひき":shown+" ゲット！",hero,gold);
+
+            float bottom=safe.yMax-215*q,areaY=top+100*q,areaH=Mathf.Max(60*q,bottom-areaY);
+            if(n==0)Text(new Rect(left,areaY,width,areaH),"また飛ぼう！\n空から印を見つけて、\n「急降下」長押しでつかもう",medium);
             else
             {
-                string rank=gm.score>=8000?"S":gm.score>=4500?"A":gm.score>=2000?"B":"C";
-                Text(new Rect(x,y+43*q,width,73*q),rank+"  RANK",hero,gold);
-                Text(new Rect(x,y+120*q,width,58*q),gm.score.ToString("N0"),hero);
-                Text(new Rect(x+16*q,y+193*q,width-32*q,70*q),"ゲット "+gm.count+"（魚 "+gm.fishCount+"）"+(NatureLife.Instance?" ネズミ "+NatureLife.Instance.MouseCount+" ガ "+NatureLife.Instance.MothCount+" 魚影 "+NatureLife.Instance.ShoalCount:"")+"  /  最大コンボ "+gm.maxCombo+"\nステルス "+gm.stealthCount+"  /  BEST "+gm.best.ToString("N0"),small);
+                int cols=Mathf.Clamp(Mathf.CeilToInt(Mathf.Sqrt(n*width/areaH)),Mathf.Min(3,n),9);
+                int rows=Mathf.CeilToInt(n/(float)cols);
+                float cell=Mathf.Min(width/cols,areaH/rows,118*q),gx=safe.center.x-cell*cols/2,gy=areaY+(areaH-cell*rows)/2;
+                for(int i=0;i<shown;i++)
+                {
+                    float k=Back((t-gap*i)/.3f);if(k<=0)continue;
+                    var c=new Vector2(gx+cell*(i%cols+.5f),gy+cell*(i/cols+.5f));
+                    Bubble(c,cell*.84f*k,haul[i],gold);
+                }
             }
-            Rect start=new Rect(x+22*q,card.yMax-89*q,width-44*q,49*q);
-            if(Button(start,result?"もう一度、空へ":"飛び立つ  ›",coral,medium))gm.StartGame();
-            Text(new Rect(x+10*q,card.yMax-37*q,width-20*q,34*q),(Touch?"左ドラッグ＝移動／下に引くと着陸・歩行\n右の「急降下」長押し　「羽ばたき」で離陸":"左ドラッグ / WASD    急降下 SPACE    羽ばたき F\n低空で下 or Sで着陸（屋上・砂浜）→ 歩ける"),tiny,new Color(.76f,.85f,.87f));
+
+            float score=Mathf.Clamp01((t-popEnd)/.9f);
+            var card=new Rect(left,safe.yMax-205*q,width,195*q);Panel(card,ink);
+            Text(new Rect(card.x,card.y+8*q,width,54*q),Mathf.RoundToInt(gm.score*score).ToString("N0")+" 点",large);
+            if(t>popEnd+.9f)
+            {
+                string rank=gm.score>=8000?"S":gm.score>=4500?"A":gm.score>=2000?"B":"C";
+                string word=gm.score>=8000?"空の王者！":gm.score>=4500?"腕ききの狩人":gm.score>=2000?"いい目をしてる":"ひなどり、修行中";
+                float k=Back((t-popEnd-.9f)/.3f);
+                Text(new Rect(card.x,card.y+58*q,width,34*q*k),rank+" ランク  "+word,medium,coral);
+                Text(new Rect(card.x+8*q,card.y+92*q,width-16*q,24*q),"最大コンボ "+gm.maxCombo+"　／　BEST "+gm.best.ToString("N0"),tiny,new Color(.76f,.85f,.87f));
+            }
+            var again=new Rect(card.x+22*q,card.yMax-70*q,width-44*q,56*q);
+            if(t>popEnd){if(Button(again,"もう一度、空へ  ›",coral,large))gm.StartGame();}
+            else if(Time.unscaledTime-gm.endedAt>.6f)
+            {
+                Text(again,"タップで早送り",small,new Color(.76f,.85f,.87f));
+                if(GUI.Button(new Rect(0,safe.y+60*q,W,H),GUIContent.none,GUIStyle.none))skipped=true;
+            }
+        }
+
+        // ------------------------------------------------------------ hawk's eye markers
+        readonly List<KeyValuePair<Vector3,string>> spots=new List<KeyValuePair<Vector3,string>>();
+        void HawkEye()
+        {
+            if(!cam||gm.bird.Standing)return;
+            spots.Clear();
+            foreach(var h in gm.humans)if(h&&h.HasFood)spots.Add(new KeyValuePair<Vector3,string>(h.FoodPos,Snacks.Keys[h.foodIndex]));
+            if(FishSchool.Instance)FishSchool.Instance.Targets(spots);
+            if(NatureLife.Instance)NatureLife.Instance.Targets(spots);
+            Vector3 from=gm.bird.transform.position;
+            spots.Sort((a,b)=>(a.Key-from).sqrMagnitude.CompareTo((b.Key-from).sqrMagnitude));
+            float q=scale;var used=new List<Vector2>();
+            foreach(var sp in spots)
+            {
+                float d=Vector3.Distance(from,sp.Key);if(d>190||used.Count>=7)break;
+                var p=cam.WorldToScreenPoint(sp.Key);
+                if(p.z<=0||p.x<24*q||p.x>Screen.width-24*q||p.y<Screen.height*.12f||p.y>Screen.height-safe.y-110*q)continue;
+                var c=new Vector2(p.x,Screen.height-p.y);
+                float size=Mathf.Lerp(46,24,Mathf.InverseLerp(20,170,d))*q;
+                bool near=d<45;var bubble=c+Vector2.down*(size*.8f+8*q);
+                if(used.Exists(u=>(u-bubble).sqrMagnitude<size*size))continue;used.Add(bubble);
+                if(near)size*=1.12f+.08f*Mathf.Sin(Time.time*9);
+                Panel(new Rect(c.x-3*q,c.y-3*q,6*q,6*q),gold,circle);
+                Bubble(bubble,size,sp.Value,near?coral:new Color(.1f,.25f,.32f,.9f));
+                if(near)Text(new Rect(c.x-90*q,c.y+6*q,180*q,24*q),"急降下！",small,gold);
+                else if(used.Count<=3)Text(new Rect(c.x-90*q,c.y+4*q,180*q,20*q),Mathf.RoundToInt(d)+"m",tiny);
+            }
         }
         static bool Touch{get{return Input.touchSupported;}}
         void Controls()
@@ -137,28 +239,6 @@ namespace Tonbi
             Text(new Rect(x-90*q,y+r+4*q,180*q,25*q),GameManager.Foods[h.foodIndex].name+"  "+Mathf.RoundToInt(gm.lockDist)+"m",tiny,c);
             Panel(new Rect(x-44*q,y+r+29*q,88*q,4*q),new Color(0,0,0,.4f),pixel);
             Panel(new Rect(x-44*q,y+r+29*q,88*q*h.awareness,4*q),c,pixel);
-        }
-        void FishMarker()
-        {
-            var fs=FishSchool.Instance;if(fs==null||!cam||!gm.playing||gm.bird.Standing)return;
-            Vector3 fp;string label;float d;if(!fs.Nearest(gm.bird.transform.position,out fp,out label,out d))return;
-            var p=cam.WorldToScreenPoint(fp);
-            if(p.z<=0||p.x<0||p.x>Screen.width||p.y<0||p.y>Screen.height)return;
-            float q=scale,x=p.x,y=Screen.height-p.y,r=Mathf.Clamp(800/Mathf.Max(d,1),11,24)*q;Color c=new Color(.55f,.92f,1f);
-            for(int sx=-1;sx<=1;sx+=2)for(int sy=-1;sy<=1;sy+=2)
-            {Panel(new Rect(x+sx*r-(sx>0?9*q:0),y+sy*r,9*q,2*q),c,pixel);Panel(new Rect(x+sx*r,y+sy*r-(sy>0?9*q:0),2*q,9*q),c,pixel);}
-            Text(new Rect(x-90*q,y+r+3*q,180*q,25*q),label+"  "+Mathf.RoundToInt(d)+"m",tiny,c);
-        }
-        void PreyMarker()
-        {
-            var ns=NatureLife.Instance;if(ns==null||!cam||!gm.playing||gm.bird.Standing)return;
-            Vector3 wp;string label;float d;if(!ns.Nearest(gm.bird.transform.position,out wp,out label,out d))return;
-            var p=cam.WorldToScreenPoint(wp);
-            if(p.z<=0||p.x<0||p.x>Screen.width||p.y<0||p.y>Screen.height)return;
-            float q=scale,x=p.x,y=Screen.height-p.y,r=Mathf.Clamp(800/Mathf.Max(d,1),11,24)*q;Color c=new Color(1f,.85f,.4f);
-            for(int sx=-1;sx<=1;sx+=2)for(int sy=-1;sy<=1;sy+=2)
-            {Panel(new Rect(x+sx*r-(sx>0?9*q:0),y+sy*r,9*q,2*q),c,pixel);Panel(new Rect(x+sx*r,y+sy*r-(sy>0?9*q:0),2*q,9*q),c,pixel);}
-            Text(new Rect(x-90*q,y+r+3*q,180*q,25*q),label+"  "+Mathf.RoundToInt(d)+"m",tiny,c);
         }
         void SpeedLines()
         {

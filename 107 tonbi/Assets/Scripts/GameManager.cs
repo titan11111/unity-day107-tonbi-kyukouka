@@ -19,6 +19,7 @@ namespace Tonbi
         public string toast, toastSub; public float toastT;
         public string cutName; public Color cutColor; public float cutT; public string cutSub;
         public int best; public float heat, SimDt;
+        public readonly List<string> haul = new List<string>(); public float endedAt; public string cutIcon;
 
         public static readonly FoodDef[] Foods = {
             new FoodDef{name="ドーナツ", pts=100, color=new Color(1f,.5f,.69f)}, new FoodDef{name="ソフトクリーム", pts=150, color=new Color(.31f,.72f,.94f)},
@@ -26,7 +27,7 @@ namespace Tonbi
             new FoodDef{name="クレープ", pts=140, color=new Color(1f,.56f,.42f)}, new FoodDef{name="たこ焼き", pts=110, color=new Color(.66f,.38f,.16f)} };
 
         void Awake() { Instance = this; best = PlayerPrefs.GetInt("tonbi_best", 0); }
-        void Start() { if (bird) bird.OnImpact = HandleImpact; if (!GetComponent<FishSchool>()) gameObject.AddComponent<FishSchool>(); if (!GetComponent<RoadLife>()) gameObject.AddComponent<RoadLife>(); if (!GetComponent<NatureLife>()) gameObject.AddComponent<NatureLife>(); }
+        void Start() { if (bird) bird.OnImpact = HandleImpact; if (!GetComponent<FishSchool>()) gameObject.AddComponent<FishSchool>(); if (!GetComponent<RoadLife>()) gameObject.AddComponent<RoadLife>(); if (!GetComponent<NatureLife>()) gameObject.AddComponent<NatureLife>(); if (!GetComponent<RealismSetup>()) gameObject.AddComponent<RealismSetup>(); }
         void OnApplicationFocus(bool focused) { if (!focused) TonbiInput.Reset(); }
         void OnApplicationPause(bool paused) { if (paused) TonbiInput.Reset(); }
 
@@ -40,9 +41,9 @@ namespace Tonbi
         public void GiveFood(HumanAI h)
         {
             h.foodIndex = Random.Range(0, Foods.Length);
-            var f = h.foodAnchor.GetComponent<MeshRenderer>(); if (f) { f.enabled = true; f.material.color = Foods[h.foodIndex].color; }
+            Snacks.Show(h.foodAnchor, h.foodIndex);
         }
-        void TakeFood(HumanAI h) { h.foodIndex = -1; var f = h.foodAnchor.GetComponent<MeshRenderer>(); if (f) f.enabled = false; }
+        void TakeFood(HumanAI h) { h.foodIndex = -1; Snacks.Show(h.foodAnchor, -1); }
 
         public void StartGame()
         {
@@ -50,14 +51,14 @@ namespace Tonbi
             hasRun = true;
             if (TonbiAudio.Instance) TonbiAudio.Instance.Unlock(); TonbiAudio.Play(7); TonbiAudio.Call();
             heat = 0; score = combo = maxCombo = count = stealthCount = fishCount = 0; time = 90; elapsed = 0; lastGrab = -99; playing = true; lockTarget = null;
-            bird.ResetBird(new Vector3(146, 40, 4));
+            bird.ResetBird(new Vector3(146, 55, 4));
             foreach (var h in humans) { if (!h.HasFood) GiveFood(h); h.ResetHuman(); }
             cam.Snap();
             if (FishSchool.Instance) FishSchool.Instance.ResetAll();
             if (RoadLife.Instance) RoadLife.Instance.ResetRivals();
             if (NatureLife.Instance) NatureLife.Instance.ResetAll();
-            wildCount = 0;
-            Toast("海でも山でも狩れる！", "黒い魚影と、町の向こうの里山をねらえ");
+            wildCount = 0; haul.Clear();
+            Toast("鷹の目で、獲物を探せ！", "印を見つけたら「急降下」");
         }
 
         void Update()
@@ -151,10 +152,10 @@ namespace Tonbi
             int gain = (f.pts + Mathf.FloorToInt(bird.v * 2) + bonus) * combo + (clutch ? 200 : 0) + sneak;
             heat += 1f; score += gain; count++; time = Mathf.Min(99, time + 2);
             bird.vy = Mathf.Max(bird.vy, 6); bird.v *= 0.92f;
-            cutName = f.name; cutColor = f.color; cutT = 1.5f;
+            cutName = f.name; cutColor = f.color; cutT = 1.5f; cutIcon = Snacks.Keys[h.foodIndex]; haul.Add(cutIcon);
             cutSub = "+" + gain + (clutch ? " 必死に守ったのに！" : "") + tag + (bonus > 0 ? " 超急降下" : "") + (combo > 1 ? " ×" + combo : "");
             TakeFood(h); h.Stun(); cam.OnSnatch(h, bird);
-            TonbiAudio.Play(2); var presentation = GetComponent<CoastalPresentation>(); if (presentation) presentation.Capture(f.color);
+            TonbiAudio.Play(2); var presentation = GetComponent<CoastalPresentation>(); if (presentation) presentation.Capture(f.color, false, cutIcon);
         }
 
         /// <summary>Called by FishSchool when the talons close on a fish. air = caught while leaping (bonus).</summary>
@@ -166,7 +167,7 @@ namespace Tonbi
             int gain = (pts + Mathf.FloorToInt(bird.v * 1.5f) + bonus + (air ? 150 : 0)) * combo;
             score += gain; count++; fishCount++; time = Mathf.Min(99, time + 2);
             bird.vy = Mathf.Max(bird.vy, 7); bird.v *= 0.93f;
-            cutName = fishName; cutColor = color; cutT = 1.4f;
+            cutName = fishName; cutColor = color; cutT = 1.4f; cutIcon = "Fish"; haul.Add(cutIcon);
             cutSub = "+" + gain + (air ? " 空中キャッチ！" : " 水面ゲット") + (bonus > 0 ? " 超急降下" : "") + (combo > 1 ? " ×" + combo : "");
             cam.Shake(0.3f);
             TonbiAudio.Play(2); var presentation = GetComponent<CoastalPresentation>(); if (presentation) presentation.Capture(color, true);
@@ -180,7 +181,7 @@ namespace Tonbi
             int gain = (pts + Mathf.FloorToInt(bird.v)) * combo;
             score += gain; count++; wildCount++; time = Mathf.Min(99, time + 2);
             bird.vy = Mathf.Max(bird.vy, 8); bird.v *= 0.93f;
-            cutName = preyName; cutColor = color; cutT = 1.4f; cutSub = "+" + gain + note + (combo > 1 ? " ×" + combo : "");
+            cutName = preyName; cutColor = color; cutT = 1.4f; cutIcon = preyName == "ノネズミ" ? "Mouse" : preyName == "ガ" ? "Moth" : "Fish"; haul.Add(cutIcon); cutSub = "+" + gain + note + (combo > 1 ? " ×" + combo : "");
             cam.Shake(0.3f);
             TonbiAudio.Play(2); var presentation = GetComponent<CoastalPresentation>(); if (presentation) presentation.Capture(color, true);
         }
@@ -195,7 +196,7 @@ namespace Tonbi
         {
             combo = (elapsed - lastGrab < 7) ? Mathf.Min(8, combo + 1) : 1; lastGrab = elapsed; maxCombo = Mathf.Max(maxCombo, combo);
             int gain = pts * combo; score += gain; time = Mathf.Min(99, time + 2);
-            cutName = title; cutColor = color; cutT = 1.4f; cutSub = "+" + gain + (combo > 1 ? " ×" + combo : ""); TonbiAudio.Play(2);
+            cutName = title; cutColor = color; cutT = 1.4f; cutIcon = null; cutSub = "+" + gain + (combo > 1 ? " ×" + combo : ""); TonbiAudio.Play(2);
         }
 
         void OnSwing(HumanAI h) { Hit(h); Toast("反撃された！", "気づかれた人には近づかない"); }
@@ -208,6 +209,6 @@ namespace Tonbi
             if (bird.hp <= 0) EndGame();
         }
         public void Toast(string t, string s) { toast = t; toastSub = s; toastT = 1.1f; }
-        void EndGame() { if (!playing) return; playing = false; TonbiAudio.Play(8); if (score > best) { best = score; PlayerPrefs.SetInt("tonbi_best", best); } }
+        void EndGame() { if (!playing) return; playing = false; endedAt = Time.unscaledTime; TonbiAudio.Play(8); if (score > best) { best = score; PlayerPrefs.SetInt("tonbi_best", best); } }
     }
 }
