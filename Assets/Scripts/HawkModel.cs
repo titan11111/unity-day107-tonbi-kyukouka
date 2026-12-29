@@ -42,49 +42,11 @@ namespace Tonbi
     /// Pose() animates flap / stoop (swept-back dive) / perch (folded wings, tail down) / tail rudder.</summary>
     public class HawkModel : MonoBehaviour
     {
-        [SerializeField] Transform shL, elL, wrL, shR, elR, wrR, tailT, legL, legR;
-        [SerializeField] Transform[] finL = new Transform[6];
-        [SerializeField] Transform[] finR = new Transform[6];
+        Transform shL, elL, wrL, shR, elR, wrR, tailT, legL, legR;
+        readonly Transform[] finL = new Transform[6];
+        readonly Transform[] finR = new Transform[6];
         HawkPalette pal;
-        float phase, flapK, sweepK, grabK, strikeK;
-        [SerializeField] Transform foldL, foldR, footAnchor, headT;
-        public const float PerchPitch = 1.1f;                      // rad: body nose-up when perched (upright posture)
-
-        // ---- chicken-style ground walk (roofs and sand) ----
-        public const float WalkPitch = 0.05f;                      // rad: body almost level, like a hen
-        public const float LegPivotX = .15f, LegPivotY = -.28f, LegPivotZ = .10f, LegReach = .66f;   // must match BuildLeg
-        static readonly Vector3 HeadRest = new Vector3(0f, .16f, .91f);
-
-        // lowest point of one foot (ankle pad and toe tip, see BuildLeg) in the body frame after the body pitch
-        static float SoleY(float phi, float lift)
-        {
-            float ca = Mathf.Cos(WalkPitch), sa = Mathf.Sin(WalkPitch), cp = Mathf.Cos(phi), sp = Mathf.Sin(phi), best = 1000f;
-            for (int i = 0; i < 2; i++)
-            {
-                float ly = i == 0 ? -.58f : -.66f, lz = i == 0 ? 0f : .27f;
-                float yl = ly * cp - lz * sp, zl = ly * sp + lz * cp;
-                best = Mathf.Min(best, (LegPivotY + lift + yl) * ca + (LegPivotZ + zl) * sa);
-            }
-            return best;
-        }
-
-        /// <summary>Gait for u (radians, one full left+right stride cycle = 2PI). Leg angles are local X rotations in degrees
-        /// (positive = foot swings backward). lowest = lowest sole point in the body frame after the body pitch, so the owner can put the
-        /// stance foot exactly on the floor: bodyCentreY = floorY - lowest * scale.</summary>
-        public static void WalkGait(float u, float speed01, out float angR, out float angL, out float liftR, out float liftL, out float lowest)
-        {
-            float a = Mathf.Lerp(0.07f, 0.58f, Mathf.Sqrt(Mathf.Clamp01(speed01)));
-            float base0 = WalkPitch;                                  // legs vertical in world while the body is pitched nose-up by WalkPitch
-            float phR = base0 + a * Mathf.Sin(u), phL = base0 - a * Mathf.Sin(u);
-            float lr = Mathf.Max(0f, -Mathf.Cos(u)), ll = Mathf.Max(0f, Mathf.Cos(u));   // swing phase = foot moving forward -> lift it
-            liftR = .26f * speed01 * lr; liftL = .26f * speed01 * ll;
-            angR = phR * Mathf.Rad2Deg; angL = phL * Mathf.Rad2Deg;
-            float yr = SoleY(phR, liftR), yl = SoleY(phL, liftL);
-            lowest = Mathf.Min(yr, yl);
-        }
-        public float diveSpeed01;
-        public bool carrying;                                       // talons hold food
-        public Transform FootAnchor { get { return footAnchor; } }
+        float phase, flapK, sweepK, grabK;
 
         static readonly float[] SegLen = { 1.2f, 1.1f, 0.7f };
         static readonly float[] LE0 = { .50f, .52f, .46f };
@@ -98,25 +60,37 @@ namespace Tonbi
         public void Build(HawkPalette p)
         {
             pal = p;
-            Material lit = new Material(TonbiMat.Lit(0.22f));
-            var feathers = Resources.Load<Texture2D>("Textures/KiteFeathers");
-            if (feathers) { lit.SetTexture("_FeatherTex", feathers); lit.SetFloat("_FeatherMix", .62f); lit.EnableKeyword("TONBI_FEATHERS"); }
-            lit.name = "Kite plumage";
+            Material lit = TonbiMat.Lit(0.22f);
 
             MeshKit k = new MeshKit();
             Color T = pal.bodyTop, B = pal.bodyBot, H = pal.head;
             Ring[] body = new Ring[] {
-                new Ring(new Vector3(0,.10f,.87f),.12f,.14f,H),
-                new Ring(new Vector3(0,.08f,.65f),.22f,.24f,H),
-                new Ring(new Vector3(0,.06f,.48f),.31f,.32f,T,B),
-                new Ring(new Vector3(0,0,.10f),.37f,.37f,T,B),
-                new Ring(new Vector3(0,-.03f,-.32f),.31f,.29f,T,B),
-                new Ring(new Vector3(0,-.05f,-.72f),.19f,.17f,T,B),
-                new Ring(new Vector3(0,-.06f,-1.02f),.09f,.07f,pal.tail,pal.tailBot),
-                new Ring(new Vector3(0,-.06f,-1.10f),.01f,.01f,pal.tail,pal.tailBot) };
+                new Ring(new Vector3(0f, .10f, 1.16f), .03f, .03f, H),
+                new Ring(new Vector3(0f, .13f, 1.08f), .13f, .14f, H),
+                new Ring(new Vector3(0f, .14f, .92f), .205f, .205f, H),
+                new Ring(new Vector3(0f, .11f, .74f), .21f, .21f, Color.Lerp(H, T, .5f), Color.Lerp(H, B, .4f)),
+                new Ring(new Vector3(0f, .06f, .48f), .31f, .32f, T, B),
+                new Ring(new Vector3(0f, 0f, .10f), .37f, .37f, T, B),
+                new Ring(new Vector3(0f, -.03f, -.32f), .31f, .29f, T, B),
+                new Ring(new Vector3(0f, -.05f, -.72f), .19f, .17f, T, B),
+                new Ring(new Vector3(0f, -.06f, -1.02f), .09f, .07f, pal.tail, pal.tailBot),
+                new Ring(new Vector3(0f, -.06f, -1.10f), .01f, .01f, pal.tail, pal.tailBot) };
             k.Loft(body, 1, 14, Matrix4x4.identity);
+            Ring[] beak = new Ring[] {
+                new Ring(new Vector3(0f, .09f, 1.14f), .075f, .08f, pal.cere),
+                new Ring(new Vector3(0f, .09f, 1.24f), .06f, .07f, pal.cere),
+                new Ring(new Vector3(0f, .085f, 1.25f), .055f, .065f, pal.beak),
+                new Ring(new Vector3(0f, .07f, 1.33f), .035f, .05f, pal.beak),
+                new Ring(new Vector3(0f, .04f, 1.38f), .012f, .02f, pal.beak) };
+            k.Loft(beak, 1, 8, Matrix4x4.identity);
+            for (int s = -1; s <= 1; s += 2)
+            {
+                k.Ellipsoid(new Vector3(.155f * s, .20f, 1.01f), new Vector3(.035f, .035f, .035f), pal.eye, Matrix4x4.identity, 5, 8);
+                // dark eye mask + brow ridge (the "stern" look of a kite)
+                k.Ellipsoid(new Vector3(.17f * s, .20f, .96f), new Vector3(.03f, .05f, .12f), Cm(pal.bodyTop, .55f), Matrix4x4.identity, 4, 8);
+                k.Ellipsoid(new Vector3(.14f * s, .25f, .99f), new Vector3(.07f, .025f, .07f), Color.Lerp(pal.head, pal.bodyTop, .5f), Matrix4x4.identity, 4, 8);
+            }
             MeshKit.Make("Body", transform, k, lit);
-            BuildHead(lit);
 
             BuildWing(1, lit, out shR, out elR, out wrR, finR);
             BuildWing(-1, lit, out shL, out elL, out wrL, finL);
@@ -125,32 +99,7 @@ namespace Tonbi
             tailT.localPosition = new Vector3(0f, -0.05f, -1.0f);
             BuildLeg(1, lit, out legR);
             BuildLeg(-1, lit, out legL);
-            foldR = MeshKit.Make("FoldR", transform, FoldWingMesh(1), lit).transform;
-            foldL = MeshKit.Make("FoldL", transform, FoldWingMesh(-1), lit).transform;
-            foldR.gameObject.SetActive(false); foldL.gameObject.SetActive(false);
-            var fa = new GameObject("FootAnchor"); footAnchor = fa.transform;
-            footAnchor.SetParent(legR, false); footAnchor.localPosition = new Vector3(0f, -.62f, .12f);
             Pose(0.016f, 0f, false, 0f, 0f, false);
-        }
-
-        void BuildHead(Material lit)
-        {
-            var k = new MeshKit();
-            k.Ellipsoid(Vector3.zero,new Vector3(.205f,.19f,.27f),pal.head,Matrix4x4.identity,10,18);
-            k.Loft(new[] {
-                new Ring(new Vector3(0,-.025f,.23f),.07f,.065f,pal.cere),
-                new Ring(new Vector3(0,-.03f,.30f),.057f,.06f,pal.cere),
-                new Ring(new Vector3(0,-.035f,.34f),.045f,.052f,pal.beak),
-                new Ring(new Vector3(0,-.07f,.40f),.022f,.04f,pal.beak),
-                new Ring(new Vector3(0,-.11f,.395f),.006f,.008f,pal.beak) },1,10,Matrix4x4.identity);
-            for(int side=-1;side<=1;side+=2)
-            {
-                k.Ellipsoid(new Vector3(side*.18f,.055f,.125f),new Vector3(.026f,.034f,.041f),pal.eye,Matrix4x4.identity,6,10);
-                k.Ellipsoid(new Vector3(side*.166f,.095f,.12f),new Vector3(.05f,.021f,.083f),Cm(pal.head,.72f),Matrix4x4.identity,5,10);
-                k.Ellipsoid(new Vector3(side*.201f,.064f,.135f),Vector3.one*.008f,Color.white,Matrix4x4.identity,4,6);
-            }
-            headT=MeshKit.Make("Kite head",transform,k,lit).transform;
-            headT.localPosition=new Vector3(0,.16f,.91f);
         }
 
         void BuildWing(int sg, Material lit, out Transform sh, out Transform el, out Transform wr, Transform[] fins)
@@ -173,7 +122,7 @@ namespace Tonbi
             MeshKit k = new MeshKit();
             float len = SegLen[seg], l0 = LE0[seg], l1 = LE1[seg], t0 = TE0[seg], t1 = TE1[seg];
             float jagAmt = seg < 2 ? 1f : 0.4f;
-            k.Panel(24, 12,
+            k.Panel(8, 5,
                 (u, w) =>
                 {
                     float le = Mathf.Lerp(l0, l1, u);
@@ -189,8 +138,7 @@ namespace Tonbi
 
         Color WingCol(bool top, int seg, float u, float w)
         {
-            float bar = .86f + .14f * Mathf.Sin((u + seg) * 68f + w * 10f);
-            bar *= .90f + .10f * Mathf.Sin(w * 42f + u * 8f);
+            float bar = 0.93f + 0.07f * Mathf.Sin((u + seg) * 38f + w * 9f);
             Color c;
             if (top)
             {
@@ -211,7 +159,7 @@ namespace Tonbi
         {
             MeshKit k = new MeshKit();
             float L = FinLen[i], fw = 0.17f;
-            k.Panel(10, 4,
+            k.Panel(4, 2,
                 (u, w) =>
                 {
                     float wd = fw * (1f - 0.5f * u) * Mathf.Sqrt(Mathf.Clamp01(1f - Mathf.Pow(u, 6f)));
@@ -226,7 +174,7 @@ namespace Tonbi
         MeshKit TailMesh()
         {
             MeshKit k = new MeshKit();
-            k.Panel(20, 16,
+            k.Panel(10, 6,
                 (u, w) =>
                 {
                     float uu = u * 2f - 1f;
@@ -237,24 +185,6 @@ namespace Tonbi
                 (u, w) => 0.012f * Mathf.Sin(w * Mathf.PI * 0.5f + 0.2f),
                 (top, u, w) => Cm(top ? pal.tail : pal.tailBot, 0.85f + 0.15f * Mathf.Sin(w * 28f)),
                 Matrix4x4.identity);
-            return k;
-        }
-
-        /// <summary>Wing folded flat against the flank (vertical panel), tip crossing over the tail - what a perched raptor really looks like.</summary>
-        MeshKit FoldWingMesh(int sg)
-        {
-            MeshKit k = new MeshKit();
-            Color a = pal.covTop, b = pal.flightTop, c = pal.tipTop;
-            Ring[] r = new Ring[] {
-                new Ring(new Vector3(sg * .33f, .12f, .60f), .02f, .05f, a),
-                new Ring(new Vector3(sg * .345f, .10f, .42f), .06f, .22f, a),
-                new Ring(new Vector3(sg * .36f, .05f, .12f), .075f, .30f, Color.Lerp(a, b, .4f)),
-                new Ring(new Vector3(sg * .34f, -.01f, -.30f), .07f, .26f, b),
-                new Ring(new Vector3(sg * .27f, -.07f, -.80f), .055f, .20f, b),
-                new Ring(new Vector3(sg * .17f, -.13f, -1.25f), .04f, .12f, c),
-                new Ring(new Vector3(sg * .08f, -.17f, -1.65f), .02f, .04f, c),
-                new Ring(new Vector3(sg * .06f, -.18f, -1.72f), .005f, .01f, c) };
-            k.Loft(r, 1, 8, Matrix4x4.identity);
             return k;
         }
 
@@ -289,82 +219,45 @@ namespace Tonbi
         }
 
         /// <summary>perchK 0..1 folds the wings; diving sweeps them back and extends the talons; flapBurst&gt;0 flaps.</summary>
-        public void Pose(float dt, float perchK, bool diving, float roll, float flapBurst, bool stunned, float strike = 0f, float walk = 0f, float walkPhase = 0f, float walkSpeed01 = 0f)
+        public void Pose(float dt, float perchK, bool diving, float roll, float flapBurst, bool stunned)
         {
             if (shR == null) return;
             dt = Mathf.Clamp(dt, 0f, 0.1f);
             flapK += ((flapBurst > 0f ? 1f : 0f) - flapK) * Mathf.Min(1f, dt * 10f);
-            sweepK += ((diving ? Mathf.Lerp(.45f, .85f, diveSpeed01) : 0f) - sweepK) * Mathf.Min(1f, dt * 7f);
+            sweepK += ((diving ? 1f : 0f) - sweepK) * Mathf.Min(1f, dt * 7f);
             grabK += ((diving ? 1f : 0f) - grabK) * Mathf.Min(1f, dt * 6f);
             phase += dt * (Mathf.Lerp(1.3f, 8.5f, flapK) + (stunned ? 6f : 0f));
             float amp = stunned ? 55f : Mathf.Lerp(2.5f, 36f, flapK);
             float s0 = Mathf.Sin(phase), s1 = Mathf.Sin(phase - 0.7f), s2 = Mathf.Sin(phase - 1.4f);
-            float p = perchK, w = Mathf.Clamp01(walk), pw = Mathf.Max(p, w);   // pw: wings folded by either perch or walk
-            if (headT)
-            {
-                // hen-style head: thrusts forward on every step, glances around while standing still
-                float bob = Mathf.Sin(walkPhase * 2f - .6f), nod = Mathf.Sin(walkPhase * 2f + .4f);
-                float look = Mathf.Sin(Time.time * 1.1f) * 22f * (1f - walkSpeed01) + Mathf.Sin(Time.time * 2.3f) * 5f;
-                headT.localRotation = Quaternion.Euler(p * PerchPitch * Mathf.Rad2Deg + w * (-WalkPitch * Mathf.Rad2Deg + 7f * nod * walkSpeed01 + 9f), Mathf.Sin(Time.time * .7f) * 9f * p + look * w, 0);
-                headT.localPosition = HeadRest + new Vector3(0f, w * .02f * nod * walkSpeed01, w * (.04f + .09f * bob * walkSpeed01));
-            }
-            strikeK += (Mathf.Clamp01(strike) - strikeK) * Mathf.Min(1f, dt * 9f);
-            float st = strikeK * (1f - p);
-            bool folded = pw > 0.5f;
-            if (foldR != null && foldR.gameObject.activeSelf != folded)
-            {
-                foldR.gameObject.SetActive(folded); foldL.gameObject.SetActive(folded);
-                shR.gameObject.SetActive(!folded); shL.gameObject.SetActive(!folded);
-            }
+            float p = perchK;
 
-            // stoop: swept-back M shape (shoulder up, elbow/wrist bent down) / strike: wings flared high & forward for braking
-            float flut = 6f * Mathf.Sin(Time.time * 22f);
-            float shZ = 7f + amp * s0 + 15f * sweepK;
-            float elZ = -3f + amp * 0.7f * s1 - 36f * sweepK;
-            float wrZ = -10f + amp * 0.9f * s2 - 10f * sweepK;
-            float shY = 4f + 22f * sweepK;
-            float elY = 25f * sweepK;
-            float wrY = 6f + 32f * sweepK;
-            shZ = Mathf.Lerp(shZ, 52f + flut, st); elZ = Mathf.Lerp(elZ, 8f, st); wrZ = Mathf.Lerp(wrZ, 20f + flut, st);
-            shY = Mathf.Lerp(shY, -12f, st); elY = Mathf.Lerp(elY, 0f, st); wrY = Mathf.Lerp(wrY, 0f, st);
-            shZ = Mathf.Lerp(shZ, -32f, pw); elZ = Mathf.Lerp(elZ, -10f, pw); wrZ = Mathf.Lerp(wrZ, -6f, pw);
-            shY = Mathf.Lerp(shY, 80f, pw); elY = Mathf.Lerp(elY, -165f, pw); wrY = Mathf.Lerp(wrY, 160f, pw);
+            float shZ = Mathf.Lerp(7f + amp * s0 - 10f * sweepK, -32f, p);
+            float elZ = Mathf.Lerp(-3f + amp * 0.7f * s1 - 4f * sweepK, -10f, p);
+            float wrZ = Mathf.Lerp(-10f + amp * 0.9f * s2, -6f, p);
+            float shY = Mathf.Lerp(4f + 34f * sweepK, 80f, p);
+            float elY = Mathf.Lerp(42f * sweepK, -165f, p);
+            float wrY = Mathf.Lerp(6f + 46f * sweepK, 160f, p);
             SetWing(shR, elR, wrR, 1, shY, shZ, elY, elZ, wrY, wrZ);
             SetWing(shL, elL, wrL, -1, shY, shZ, elY, elZ, wrY, wrZ);
 
-            float spread = Mathf.Lerp(1f, 0.35f, Mathf.Max(sweepK, pw)) * (1f + 0.25f * st);
+            float spread = Mathf.Lerp(1f, 0.25f, Mathf.Max(sweepK, p));
             for (int i = 0; i < 6; i++)
             {
                 float fy = Mathf.Lerp(24f, -14f, i / 5f) * spread;
-                float fz = (i * 3f + 6f + 3f * Mathf.Sin(Time.time * 2.5f + i)) * (1f - 0.5f * sweepK) * (1f - pw);
+                float fz = (i * 3f + 6f + 3f * Mathf.Sin(Time.time * 2.5f + i)) * (1f - 0.5f * sweepK) * (1f - p);
                 finR[i].localRotation = Quaternion.Euler(0f, fy, fz);
                 finL[i].localRotation = Quaternion.Euler(0f, -fy, -fz);
             }
 
             float tw = Mathf.Clamp(roll * 18f, -25f, 25f);
-            float tb = Mathf.Lerp(6f + 12f * sweepK, -58f, st);
-            tb = Mathf.Lerp(tb, -(90f - PerchPitch * Mathf.Rad2Deg), p);      // perched: tail hangs straight down
-            tb = Mathf.Lerp(tb, 7f + 6f * Mathf.Sin(walkPhase * 2f) * walkSpeed01, w * (1f - p));   // walking: tail trails level behind, bobbing a little
-            tailT.localRotation = Quaternion.Euler(tb, 0f, -tw);
-            float fan = 1f + 0.25f * Mathf.Abs(roll) - 0.35f * sweepK + 0.55f * st;
+            tailT.localRotation = Quaternion.Euler(Mathf.Lerp(6f + 12f * sweepK, -38f, p), 0f, -tw);
+            float fan = 1f + 0.25f * Mathf.Abs(roll) - 0.35f * sweepK;
             tailT.localScale = new Vector3(Mathf.Max(0.5f, fan), 1f, 1f);
 
-            float tuck = carrying ? 42f : 78f;
-            float legA = Mathf.Lerp(tuck, -50f, st);
-            legA = Mathf.Lerp(legA, PerchPitch * Mathf.Rad2Deg, p);           // perched: shanks vertical in world space
-            float gAR = legA, gAL = legA, gLR = 0f, gLL = 0f;
-            if (w > 0.001f)
-            {
-                float angR, angL, liftR, liftL, lowest;
-                WalkGait(walkPhase, walkSpeed01, out angR, out angL, out liftR, out liftL, out lowest);
-                gAR = Mathf.Lerp(legA, angR, w); gAL = Mathf.Lerp(legA, angL, w); gLR = liftR * w; gLL = liftL * w;
-            }
-            legL.localRotation = Quaternion.Euler(gAL, 0f, 0f);
-            legR.localRotation = Quaternion.Euler(gAR, 0f, 0f);
-            legR.localPosition = new Vector3(LegPivotX, LegPivotY + gLR, LegPivotZ);
-            legL.localPosition = new Vector3(-LegPivotX, LegPivotY + gLL, LegPivotZ);
-            Vector3 ls = Vector3.one * (1f + 0.2f * st);
-            legL.localScale = ls; legR.localScale = ls;
+            float legA = Mathf.Lerp(78f, -32f, grabK);
+            legA = Mathf.Lerp(legA, 8f, p);
+            legL.localRotation = Quaternion.Euler(legA, 0f, 0f);
+            legR.localRotation = Quaternion.Euler(legA, 0f, 0f);
         }
     }
 }

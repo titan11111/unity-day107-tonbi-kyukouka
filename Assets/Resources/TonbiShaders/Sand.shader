@@ -51,8 +51,7 @@ Shader "Tonbi/Sand"
             float3 c = lerp(_Dry.rgb * 0.88, _Dry.rgb * 1.06, big);
             c *= 0.93 + 0.10 * rip + 0.10 * grain;
 
-            float shoreZ = -(23.0 + 13.0*sin(0.011*p.x+0.6) + 6.0*sin(0.0045*p.x+2.2) + 2.5*sin(0.029*p.x+4.0) + 1.5*sin(0.09*p.x+1.0));
-            float wetLine = shoreZ + 12.0 + 3.0 * sin(p.x * 0.12) + (tFbm(p * 0.05) - 0.5) * 6.0;
+            float wetLine = 14.0 + 7.0 * sin(p.x * 0.045 + 1.2) + 5.0 * sin(p.x * 0.11) + (tFbm(p * 0.05) - 0.5) * 8.0;
             float w = saturate((wetLine - z) / 10.0);
             c = lerp(c, _Wet.rgb * (0.9 + 0.2 * grain), w);
 

@@ -55,8 +55,7 @@ Shader "Tonbi/Sea"
             float hz = sHeight(p + float2(0, e), t);
             o.Normal = normalize(float3(-(hx - h0) / e * 0.9, -(hz - h0) / e * 0.9, 1.0));
 
-            float shoreZ = -(23.0 + 13.0*sin(0.011*p.x+0.6) + 6.0*sin(0.0045*p.x+2.2) + 2.5*sin(0.029*p.x+4.0) + 1.5*sin(0.09*p.x+1.0));
-            float dist = shoreZ - p.y; // metres from the (curved) shoreline, sea is at -Z
+            float dist = -p.y; // metres from the shoreline (sea is at -Z)
             float sh = saturate(1.0 - dist / 220.0);
             sh = sh * sh;
             float3 col = lerp(_Deep.rgb, _Shallow.rgb, sh);

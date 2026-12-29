@@ -4,8 +4,9 @@ using UnityEngine;
 namespace Tonbi
 {
     [System.Serializable] public struct FoodDef { public string name; public int pts; public Color color; }
+    public enum Phase { Title, Play, Ending }
 
-    /// <summary>Rules: 90 s, lock-on cone, grab detection, stealth bonus, combo, counter-attack, slow-mo snatch cinematic.</summary>
+    /// <summary>Rules: title -> 90 s run (lock-on cone, grab detection, stealth bonus, combo, counter-attack, slow-mo snatch cinematic) -> ending.</summary>
     public class GameManager : MonoBehaviour
     {
         public static GameManager Instance;
@@ -13,13 +14,18 @@ namespace Tonbi
         public List<HumanAI> humans = new List<HumanAI>();
         public Light sun;
 
-        public bool playing, hasRun; public float time = 90, elapsed, timeScaleSim = 1f;
-        public int score, combo, maxCombo, count, stealthCount, fishCount; public float lastGrab = -99;
+        public Phase phase = Phase.Title; public float phaseT;
+        public bool playing { get { return phase == Phase.Play; } }
+        public int stage;                         // 0 = beach (night / festival come with the stage update)
+        public float time = 90, elapsed, timeScaleSim = 1f;
+        public int score, combo, maxCombo, count, stealthCount, rank; public float lastGrab = -99, topSpeed;
+        public bool newRecord; public string endReason = "TIME UP!";
+        public readonly List<int> stolen = new List<int>();
         public HumanAI lockTarget; public float lockDist = 1e9f;
         public string toast, toastSub; public float toastT;
         public string cutName; public Color cutColor; public float cutT; public string cutSub;
         public int best; public float heat, SimDt;
-        public readonly List<string> haul = new List<string>(); public float endedAt; public string cutIcon;
+        bool calledTitle, stamped;
 
         public static readonly FoodDef[] Foods = {
             new FoodDef{name="ドーナツ", pts=100, color=new Color(1f,.5f,.69f)}, new FoodDef{name="ソフトクリーム", pts=150, color=new Color(.31f,.72f,.94f)},
@@ -27,9 +33,7 @@ namespace Tonbi
             new FoodDef{name="クレープ", pts=140, color=new Color(1f,.56f,.42f)}, new FoodDef{name="たこ焼き", pts=110, color=new Color(.66f,.38f,.16f)} };
 
         void Awake() { Instance = this; best = PlayerPrefs.GetInt("tonbi_best", 0); }
-        void Start() { if (bird) bird.OnImpact = HandleImpact; if (!GetComponent<FishSchool>()) gameObject.AddComponent<FishSchool>(); if (!GetComponent<RoadLife>()) gameObject.AddComponent<RoadLife>(); if (!GetComponent<NatureLife>()) gameObject.AddComponent<NatureLife>(); if (!GetComponent<RealismSetup>()) gameObject.AddComponent<RealismSetup>(); }
-        void OnApplicationFocus(bool focused) { if (!focused) TonbiInput.Reset(); }
-        void OnApplicationPause(bool paused) { if (paused) TonbiInput.Reset(); }
+        void Start() { if (bird) bird.OnImpact = HandleImpact; GoTitle(true); }
 
         void HandleImpact(string t, string s, float speed)
         {
@@ -41,56 +45,80 @@ namespace Tonbi
         public void GiveFood(HumanAI h)
         {
             h.foodIndex = Random.Range(0, Foods.Length);
-            Snacks.Show(h.foodAnchor, h.foodIndex);
+            var f = h.foodAnchor.GetComponent<MeshRenderer>(); if (f) { f.enabled = true; f.material.color = Foods[h.foodIndex].color; }
         }
-        void TakeFood(HumanAI h) { h.foodIndex = -1; Snacks.Show(h.foodAnchor, -1); }
+        void TakeFood(HumanAI h) { h.foodIndex = -1; var f = h.foodAnchor.GetComponent<MeshRenderer>(); if (f) f.enabled = false; }
+
+        public void GoTitle(bool first = false)
+        {
+            phase = Phase.Title; phaseT = 0; calledTitle = false; heat = 0; lockTarget = null;
+            foreach (var h in humans) { if (!h.HasFood) GiveFood(h); h.ResetHuman(); }
+            bird.titlePerch = true; bird.autoTarget = false;
+            bird.ResetBird(TonbiWorld.PerchPos); bird.perchK = 1f; bird.yaw = -0.25f;
+            bird.titlePerch = true;
+            if (first && cam) { cam.transform.position = TonbiWorld.PerchPos + new Vector3(-6.5f, 0.9f, 8.5f); }
+            if (cam) { cam.Snap(); cam.timeScale = 1f; }
+            TonbiMusic.SetScene(0);
+        }
 
         public void StartGame()
         {
-            TonbiInput.Reset();
-            hasRun = true;
-            if (TonbiAudio.Instance) TonbiAudio.Instance.Unlock(); TonbiAudio.Play(7); TonbiAudio.Call();
-            heat = 0; score = combo = maxCombo = count = stealthCount = fishCount = 0; time = 90; elapsed = 0; lastGrab = -99; playing = true; lockTarget = null;
-            bird.ResetBird(new Vector3(146, 55, 4));
+            heat = 0; score = combo = maxCombo = count = stealthCount = 0; time = 90; elapsed = 0; lastGrab = -99; lockTarget = null; topSpeed = 0; newRecord = false; stolen.Clear();
+            phase = Phase.Play; phaseT = 0; stamped = false; stage = 0;
+            bird.titlePerch = false; bird.autoTarget = false;
+            bird.ResetBird(TonbiWorld.PerchPos + new Vector3(0f, 2.5f, 0f));
+            bird.yaw = Mathf.PI; bird.pitch = -0.1f; bird.v = 34f; bird.vy = 8f; bird.perchK = 1f; bird.flapAnim = 1.2f;
             foreach (var h in humans) { if (!h.HasFood) GiveFood(h); h.ResetHuman(); }
-            cam.Snap();
-            if (FishSchool.Instance) FishSchool.Instance.ResetAll();
-            if (RoadLife.Instance) RoadLife.Instance.ResetRivals();
-            if (NatureLife.Instance) NatureLife.Instance.ResetAll();
-            wildCount = 0; haul.Clear();
-            Toast("鷹の目で、獲物を探せ！", "印を見つけたら「急降下」");
+            Vector3 fwd = BirdController.Forward(bird.yaw, bird.pitch);
+            cam.transform.position = bird.transform.position - fwd * 12f + Vector3.up * 3f; cam.Snap();
+            Toast("GO!", "気づかれる前に、うばえ！");
+            TonbiMusic.SetScene(1); TonbiMusic.Sfx(5); TonbiMusic.Sfx(2);
         }
 
         void Update()
         {
             TonbiInput.Poll();
-            if (!playing && TonbiInput.SubmitPressed) StartGame();
+            if (TonbiInput.MutePressed) TonbiMusic.ToggleMute();
             float rdt = Mathf.Min(Time.deltaTime, 1 / 20f);
+            phaseT += rdt;
             cam.UpdateCine(rdt);
             float dt = rdt * cam.timeScale; SimDt = dt; heat = Mathf.Max(0, heat - 0.04f * dt);
             toastT = Mathf.Max(0, toastT - rdt); cutT = Mathf.Max(0, cutT - rdt);
-            if (playing) { elapsed += dt; time -= dt; if (time <= 0) { time = 0; EndGame(); } }
 
-            UpdateLock();
-            if (TonbiInput.FlapPressed && playing) bird.DoFlap();
-            TargetInfo ti = lockTarget && lockTarget.HasFood ? new TargetInfo { valid = true, pos = lockTarget.FoodPos } : default;
-            var stick = TonbiInput.Stick;
-            if (NatureLife.Instance && playing)
+            if (phase == Phase.Play)
             {
-                Vector3 bp = bird.transform.position, preyPos; float preyScore;
-                if (NatureLife.Instance.Lock(bp, BirdController.Forward(bird.yaw, bird.pitch), out preyPos, out preyScore))
-                {
-                    float humanScore = ti.valid ? (ti.pos - bp).magnitude * (2.3f - Vector3.Dot((ti.pos - bp).normalized, BirdController.Forward(bird.yaw, bird.pitch))) : 1e9f;
-                    if (preyScore < humanScore) { ti = new TargetInfo { valid = true, pos = preyPos }; lockTarget = null; }
-                }
+                elapsed += dt; time -= dt; topSpeed = Mathf.Max(topSpeed, bird.v * 3.6f);
+                if (time <= 0) { time = 0; endReason = "TIME UP!"; EndGame(); }
             }
-            if (!hasRun && GetComponent<CoastalPresentation>()) bird.TitlePose();
-            else bird.Step(dt, stick, TonbiInput.Dive, playing, ti);
+            else if (phase == Phase.Title)
+            {
+                bird.titlePerch = true; bird.transform.position = TonbiWorld.PerchPos;
+                if (!calledTitle && phaseT > 0.9f) { calledTitle = true; TonbiMusic.Sfx(5); }
+                if (phaseT > 0.5f && TonbiInput.SubmitPressed) StartGame();
+            }
+            else if (phase == Phase.Ending)
+            {
+                bird.autoTarget = true; float a = Time.time * 0.25f;
+                bird.autoPos = new Vector3(Mathf.Cos(a) * 70f, 46f, 60f + Mathf.Sin(a) * 70f);
+                if (!stamped && phaseT > 1.6f) { stamped = true; TonbiMusic.Sfx(3); }
+                if (phaseT > 3f && TonbiInput.SubmitPressed) StartGame();
+                if (phaseT > 1f && TonbiInput.BackPressed) GoTitle();
+            }
+
+            if (playing) UpdateLock(); else lockTarget = null;
+            bool inputOk = playing && phaseT > 0.4f;
+            if (TonbiInput.FlapPressed && inputOk) bird.DoFlap();
+            TargetInfo ti = lockTarget && lockTarget.HasFood ? new TargetInfo { valid = true, pos = lockTarget.FoodPos } : default(TargetInfo);
+            var stick = inputOk ? TonbiInput.Stick : Vector2.zero;
+            bool diveIn = inputOk && TonbiInput.Dive;
+            bird.Step(dt, stick, diveIn, playing, ti);
             lockDist = ti.valid ? Vector3.Distance(ti.pos, bird.transform.position) : 1e9f;
+            TonbiMusic.Flight(bird.diving ? 1f : 0f, Mathf.InverseLerp(16f, 76f, bird.v), playing);
 
             Vector3 sunDir = sun ? -sun.transform.forward : new Vector3(-0.45f, 0.62f, 0.45f).normalized;
+            if (sunDir.y < 0.25f) { sunDir.y = 0.25f; sunDir.Normalize(); }
             float prog = Mathf.Min(1, elapsed / 110f);
-            foreach (var h in humans) h.Tick(dt, bird, playing, prog, sunDir, TonbiInput.Dive, lockDist, h == lockTarget, OnSwing);
+            foreach (var h in humans) h.Tick(dt, bird, playing, prog, sunDir, diveIn, lockDist, h == lockTarget, OnSwing);
 
             if (playing) CheckGrabs();
             cam.UpdateCamera(rdt, bird, this);
@@ -99,21 +127,21 @@ namespace Tonbi
         void UpdateLock()
         {
             Vector3 f = BirdController.Forward(bird.yaw, bird.pitch), bp = bird.transform.position;
-            HumanAI best = null; float bs = 1e9f;
+            HumanAI pick = null; float bs = 1e9f;
             foreach (var h in humans)
             {
                 if (!h.HasFood) continue;
                 Vector3 d = h.FoodPos - bp; float dist = d.magnitude; if (dist > 170 || dist < 1) continue;
                 float dot = Vector3.Dot(d, f) / dist; if (dot < 0.5f) continue;
-                float sc = dist * (2.3f - dot); if (sc < bs) { bs = sc; best = h; }
+                float sc = dist * (2.3f - dot); if (sc < bs) { bs = sc; pick = h; }
             }
             bool keep = false;
             if (lockTarget && lockTarget.HasFood)
             {
                 Vector3 d = lockTarget.FoodPos - bp; float dist = d.magnitude, dot = Vector3.Dot(d, f) / Mathf.Max(dist, 0.01f);
-                if (dot > 0.3f && dist < 180 && (best == null || dist * (2.3f - dot) < bs * 1.35f)) keep = true;
+                if (dot > 0.3f && dist < 180 && (pick == null || dist * (2.3f - dot) < bs * 1.35f)) keep = true;
             }
-            if (!keep) lockTarget = best;
+            if (!keep) lockTarget = pick;
         }
 
         void CheckGrabs()
@@ -150,65 +178,44 @@ namespace Tonbi
             float dropH = Mathf.Max(0, bird.diveStartY - bird.transform.position.y);
             int bonus = (bird.diving && dropH > 45) ? Mathf.Min(300, Mathf.FloorToInt(dropH * 2)) : 0;
             int gain = (f.pts + Mathf.FloorToInt(bird.v * 2) + bonus) * combo + (clutch ? 200 : 0) + sneak;
-            heat += 1f; score += gain; count++; time = Mathf.Min(99, time + 2);
+            heat += 1f; score += gain; count++; time = Mathf.Min(99, time + 2); stolen.Add(h.foodIndex);
             bird.vy = Mathf.Max(bird.vy, 6); bird.v *= 0.92f;
-            cutName = f.name; cutColor = f.color; cutT = 1.5f; cutIcon = Snacks.Keys[h.foodIndex]; haul.Add(cutIcon);
+            cutName = f.name; cutColor = f.color; cutT = 1.5f;
             cutSub = "+" + gain + (clutch ? " 必死に守ったのに！" : "") + tag + (bonus > 0 ? " 超急降下" : "") + (combo > 1 ? " ×" + combo : "");
-            TakeFood(h); h.Stun(); cam.OnSnatch(h, bird);
-            TonbiAudio.Play(2); var presentation = GetComponent<CoastalPresentation>(); if (presentation) presentation.Capture(f.color, false, cutIcon);
+            TakeFood(h); h.Stun(); cam.OnSnatch(h, bird); TonbiMusic.Sfx(0);
+            foreach (var h2 in humans) if (h2 != h && Vector3.Distance(h2.transform.position, h.transform.position) < 24f) h2.ReactToNearbyTheft(f.name);
         }
 
-        /// <summary>Called by FishSchool when the talons close on a fish. air = caught while leaping (bonus).</summary>
-        public void CatchFish(string fishName, int pts, Color color, bool air, Vector3 at)
+        /// <summary>RivalBird beat the player to this snack: remove it the same way a player Grab() would, just with no score and its own toast.</summary>
+        public void RivalSteal(HumanAI h)
         {
-            combo = (elapsed - lastGrab < 7) ? Mathf.Min(8, combo + 1) : 1; lastGrab = elapsed; maxCombo = Mathf.Max(maxCombo, combo);
-            float dropH = Mathf.Max(0, bird.diveStartY - bird.transform.position.y);
-            int bonus = (bird.diving && dropH > 30) ? Mathf.Min(250, Mathf.FloorToInt(dropH * 2)) : 0;
-            int gain = (pts + Mathf.FloorToInt(bird.v * 1.5f) + bonus + (air ? 150 : 0)) * combo;
-            score += gain; count++; fishCount++; time = Mathf.Min(99, time + 2);
-            bird.vy = Mathf.Max(bird.vy, 7); bird.v *= 0.93f;
-            cutName = fishName; cutColor = color; cutT = 1.4f; cutIcon = "Fish"; haul.Add(cutIcon);
-            cutSub = "+" + gain + (air ? " 空中キャッチ！" : " 水面ゲット") + (bonus > 0 ? " 超急降下" : "") + (combo > 1 ? " ×" + combo : "");
-            cam.Shake(0.3f);
-            TonbiAudio.Play(2); var presentation = GetComponent<CoastalPresentation>(); if (presentation) presentation.Capture(color, true);
-        }
-
-        public int wildCount;
-        /// <summary>Called by NatureLife for meadow prey and shoal fish.</summary>
-        public void CatchWild(string preyName, int pts, Color color, string note)
-        {
-            combo = (elapsed - lastGrab < 7) ? Mathf.Min(8, combo + 1) : 1; lastGrab = elapsed; maxCombo = Mathf.Max(maxCombo, combo);
-            int gain = (pts + Mathf.FloorToInt(bird.v)) * combo;
-            score += gain; count++; wildCount++; time = Mathf.Min(99, time + 2);
-            bird.vy = Mathf.Max(bird.vy, 8); bird.v *= 0.93f;
-            cutName = preyName; cutColor = color; cutT = 1.4f; cutIcon = preyName == "ノネズミ" ? "Mouse" : preyName == "ガ" ? "Moth" : "Fish"; haul.Add(cutIcon); cutSub = "+" + gain + note + (combo > 1 ? " ×" + combo : "");
-            cam.Shake(0.3f);
-            TonbiAudio.Play(2); var presentation = GetComponent<CoastalPresentation>(); if (presentation) presentation.Capture(color, true);
-        }
-
-        /// <summary>A rival crow snatched this person's snack before the kite could.</summary>
-        public void CrowTakes(HumanAI h)
-        {
-            if (!h.HasFood) return; TakeFood(h); h.respawnT = 9f; if (lockTarget == h) lockTarget = null;
-            Toast("カラスに横取りされた！", "先に狙わないと取られるぞ");
-        }
-        public void RivalEvent(string title, int pts, Color color)
-        {
-            combo = (elapsed - lastGrab < 7) ? Mathf.Min(8, combo + 1) : 1; lastGrab = elapsed; maxCombo = Mathf.Max(maxCombo, combo);
-            int gain = pts * combo; score += gain; time = Mathf.Min(99, time + 2);
-            cutName = title; cutColor = color; cutT = 1.4f; cutIcon = null; cutSub = "+" + gain + (combo > 1 ? " ×" + combo : ""); TonbiAudio.Play(2);
+            if (!h.HasFood) return;
+            var f = Foods[h.foodIndex];
+            TakeFood(h); h.Stun();
+            foreach (var h2 in humans) if (h2 != h && Vector3.Distance(h2.transform.position, h.transform.position) < 24f) h2.ReactToNearbyTheft(f.name);
+            Toast("横取りされた！", "カラスに先を越された…");
         }
 
         void OnSwing(HumanAI h) { Hit(h); Toast("反撃された！", "気づかれた人には近づかない"); }
         void Hit(HumanAI h) { HitBird("はたかれた！", "「!!」の人は狙わない"); }
         public void HitBird(string t, string s)
         {
-            TonbiAudio.Play(3);
             bird.hp--; bird.invuln = 1.6f; bird.v = Mathf.Max(18, bird.v * 0.45f); bird.pitch = 0.7f; bird.vy = 10; combo = 0;
-            Toast(t, s); cam.Shake(0.7f);
-            if (bird.hp <= 0) EndGame();
+            Toast(t, s); cam.Shake(0.7f); TonbiMusic.Sfx(1);
+            if (bird.hp <= 0) { endReason = "撃墜…"; EndGame(); }
         }
         public void Toast(string t, string s) { toast = t; toastSub = s; toastT = 1.1f; }
-        void EndGame() { if (!playing) return; playing = false; endedAt = Time.unscaledTime; TonbiAudio.Play(8); if (score > best) { best = score; PlayerPrefs.SetInt("tonbi_best", best); } }
+
+        void EndGame()
+        {
+            if (phase != Phase.Play) return;
+            phase = Phase.Ending; phaseT = 0; stamped = false;
+            newRecord = score > best && score > 0;
+            if (score > best) { best = score; PlayerPrefs.SetInt("tonbi_best", best); }
+            rank = score >= 8000 ? 3 : score >= 4500 ? 2 : score >= 2000 ? 1 : 0;   // 3=S 2=A 1=B 0=C
+            bird.autoTarget = true; lockTarget = null;
+            cam.SlowMo(1.3f); cam.Shake(0.4f);
+            TonbiMusic.SetScene(4); TonbiMusic.Sfx(5);
+        }
     }
 }

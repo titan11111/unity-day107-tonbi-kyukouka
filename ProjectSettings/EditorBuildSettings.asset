@@ -6,7 +6,7 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/Scenes/TonbiPlayable.unity
-    guid: 7dbf10a485f1a4a3c965cf438c6f4e59
+    path: Assets/Scenes/Main.unity
+    guid: 9a3298cb427684140bd54ea00713e4e6
   m_configObjects: {}
   m_UseUCBPForAssetBundles: 0

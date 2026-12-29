@@ -46,7 +46,7 @@ namespace Tonbi
                     break;
                 case M.Pounce:
                     p += jumpDir * (spd * 1.25f * dt); vy -= 22f * dt; p.y += vy * dt;
-                    if (!bit && live && gm.bird.invuln <= 0 && hd < atkD && bp.y < atkY + p.y) { bit = true; TonbiAudio.Play(kind == AKind.Cat ? 5 : 4, .5f, transform.position); gm.HitBird(kind == AKind.Cat ? "猫に襲われた！" : "犬に噛まれた！", "低空は危険"); }
+                    if (!bit && live && gm.bird.invuln <= 0 && hd < atkD && bp.y < atkY + p.y) { bit = true; gm.HitBird(kind == AKind.Cat ? "猫に襲われた！" : "犬に噛まれた！", "低空は危険"); }
                     if (p.y <= 0) { p.y = 0; m = M.Wander; cool = cd; mt = 0.8f; yaw = toB + Mathf.PI; }
                     break;
             }
@@ -62,7 +62,7 @@ namespace Tonbi
 
             if (kind == AKind.Dog && live && hd < barkD && bp.y < 40)
             {
-                if (barkT <= 0) { barkT = 2.4f; TonbiAudio.Play(4, .55f, transform.position); gm.Toast("ワン！ワン！", "犬が吠えて人が気づく"); }
+                if (barkT <= 0) { barkT = 2.4f; gm.Toast("ワン！ワン！", "犬が吠えて人が気づく"); }
                 foreach (var h in gm.humans) if (h.state == HState.Walk && Vector3.Distance(h.transform.position, p) < 38f) h.awareness = Mathf.Min(0.95f, h.awareness + 0.5f * dt);
             }
         }
