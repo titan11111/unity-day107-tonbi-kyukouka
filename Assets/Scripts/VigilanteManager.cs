@@ -22,7 +22,7 @@ namespace Tonbi
             for (int i = 0; i < vigs.Count && i < 3; i++)
             {
                 var v = vigs[i]; bool want = i < count;
-                if (want && !act[i]) { act[i] = true; v.gameObject.SetActive(true); v.position = new Vector3(Random.Range(-140, 140), 0, 125); cool[i] = 1.5f; gm.Toast("🚨自警団が出動！", "盗むほど追われる"); }
+                if (want && !act[i]) { act[i] = true; v.gameObject.SetActive(true); v.position = new Vector3(Random.Range(-140, 140), 0, 125); cool[i] = 1.5f; TonbiAudio.Play(6, .4f); gm.Toast("🚨自警団が出動！", "盗むほど追われる"); }
                 if (!want && act[i]) { act[i] = false; v.gameObject.SetActive(false); }
                 if (!act[i]) continue;
                 Vector3 p = v.position; Vector3 to = new Vector3(bp.x - p.x, 0, bp.z - p.z); float hd = to.magnitude;
@@ -42,6 +42,7 @@ namespace Tonbi
 
         void Throw(Vector3 from, GameManager gm)
         {
+            TonbiAudio.Play(9, .4f, from);
             var bird = gm.bird; Vector3 bp = bird.transform.position; float d = Vector3.Distance(from, bp);
             Vector3 aim = bp + BirdController.Forward(bird.yaw, bird.pitch) * (bird.v * d / 30f);   // lead aim
             var g = GameObject.CreatePrimitive(PrimitiveType.Sphere); Destroy(g.GetComponent<Collider>()); g.transform.position = from; g.transform.localScale = Vector3.one * 2.2f;

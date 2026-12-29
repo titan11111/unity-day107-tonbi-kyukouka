@@ -4,7 +4,6 @@ namespace Tonbi
 {
     public enum HState { Walk, Alert, Guard, Dodge, Duck, Stun }
     public enum HAct { Walk, Eat, Sea, Phone }
-    public enum Personality { Angry, Kind, Cute, Noble, Humble, Dazai }
 
     /// <summary>
     /// Stealth AI port. Awareness (0..1) rises from: eyes (vision cone), ears (flight noise), shadow passing over.
@@ -13,36 +12,21 @@ namespace Tonbi
     /// </summary>
     public class HumanAI : MonoBehaviour
     {
-        [Header("Refs")] public Transform foodAnchor; public TextMesh badge; public GameObject umbrella; public HumanRig rig;
-        [Header("Config")] public float speed = 2f; public float height = 1f; public bool earbuds; public Personality personality;
+        [Header("Refs")] public Transform foodAnchor; public TextMesh badge; public GameObject umbrella;
+        [Header("Config")] public float speed = 2f; public float height = 1f; public bool earbuds;
         public Vector2 xRange = new Vector2(-165, 165), zRange = new Vector2(12, 146);
 
         [Header("State (read only)")]
         public HState state = HState.Walk; public HAct act = HAct.Walk;
         public float awareness; public int foodIndex = -1; public float stateT, actT, walkT, respawnT, jump;
         public bool swung; float seaYaw; float yaw;
-        float reactT; string reactText; Color reactCol;
-
-        // 性格別のリアクション/コメント(食べ物を盗まれるのを見たとき)。indexは Personality enum と対応。
-        static readonly string[][] PersonaLines = {
-            /*Angry : 怒りっぽい人*/ new[] { "はぁ!?ふざけんな!", "どこの鳥だ、許さんぞ!", "くそっ、やられた!", "おいコラ待て!", "ムカつく!!", "弁償しろー!" },
-            /*Kind  : 優しい人*/     new[] { "あらあら、大変…", "お腹すいてたのかしらね", "大丈夫?びっくりしたでしょう", "まあまあ、しょうがないわ", "次は気をつけてね", "鳥さんも生きるのに必死なのよ" },
-            /*Cute  : 可憐な人*/     new[] { "きゃあっ♡びっくりした〜", "うそぉ、かわいそう〜", "えー!?夢みたい…", "ドキドキしちゃった…", "きゃー鳥さん素敵…じゃなくて!", "えっ、今の何!?" },
-            /*Noble : 高尚な人*/     new[] { "ふむ、自然の摂理ですな", "野生とは斯くも逞しきもの", "これもまた一興", "人の営みなど儚きもの", "実に興味深い光景だ", "弱肉強食、世の理というやつです" },
-            /*Humble: 卑屈な人*/     new[] { "すみません、私が悪いんです…", "どうせ自分なんて…", "ああ、やっぱり…こんなもんですよね", "情けない話です…", "見てるだけですみません…", "私がもっと注意していれば…" },
-            /*Dazai : 太宰な人(引用ではなく、この場面用に書いた思想寄りの台詞)*/
-            new[] { "食べ物ひとつ、守れなかった。僕らしいと言えば、僕らしい。", "鳥に狙われる。それもまた、生まれ持った不運なのだろう。",
-                    "奪われて初めて、持っていたことに気づく。いつもそうだ。", "笑ってくれて、構わない。こんな僕を。",
-                    "期待していなかった。だから、傷ついてもいない……多分。", "ああ、また何かが、僕の手からこぼれ落ちていく。" },
-        };
-        public static readonly string[] TheftLinesWithFood = { "{0}取られてる!", "{0}やられた!", "{0}があ…", "{0}、持ってかれた!", "まさかの{0}…" };
 
         public bool HasFood => foodIndex >= 0;
         public Vector3 FoodPos => foodAnchor ? foodAnchor.position : transform.position + Vector3.up * 1.2f;
         public static readonly string[] ActJp = { "", "食べ歩き中", "海に夢中", "スマホ中" };
         static readonly float[] ActMul = { 1f, 0.55f, 0.35f, 0.2f };
 
-        public void Init(Vector3 pos) { transform.position = pos; yaw = Random.value * 6.28f; actT = Random.Range(2f, 6f); speed = Random.Range(1.5f, 2.6f); }
+        public void Init(Vector3 pos) { transform.position = pos; yaw = Random.value * 6.28f; actT = Random.Range(2f, 6f); earbuds = Random.value < 0.25f; speed = Random.Range(1.5f, 2.6f); }
 
         public void Tick(float dt, BirdController bird, bool playing, float progress, Vector3 sunDir, bool diveLocked, float lockDist, bool isLocked, System.Action<HumanAI> onSwing)
         {
@@ -120,31 +104,41 @@ namespace Tonbi
                     if (stateT <= 0) { state = HState.Walk; transform.localScale = Vector3.one * height; }
                     break;
                 case HState.Stun:
-                    stateT -= dt; jump = Mathf.Max(0, jump - dt * 1.6f); gp.y = Mathf.Sin(jump * Mathf.PI) * 0.9f;
+                    stateT -= dt; jump = Mathf.Max(0, jump - dt * 1.6f); gp.y = Mathf.Sin(jump * Mathf.PI) * 0.6f;
+                    if (stateT < StunT - LookHandT) yaw = Mathf.LerpAngle(yaw * Mathf.Rad2Deg, toB * Mathf.Rad2Deg, Mathf.Min(1, 8 * dt)) * Mathf.Deg2Rad;
+                    if (stateT < StunT - LookUpT)
+                    {
+                        gp += new Vector3(Mathf.Sin(yaw), 0, Mathf.Cos(yaw)) * (2.2f * dt);
+                        gp.x = Mathf.Clamp(gp.x, xRange.x, xRange.y); gp.z = Mathf.Clamp(gp.z, zRange.x, zRange.y);
+                    }
                     if (stateT <= 0) { state = HState.Walk; gp.y = 0; act = HAct.Walk; actT = Random.Range(3f, 5f); SetBadge(null, Color.white); }
                     break;
             }
             transform.position = gp; transform.rotation = Quaternion.Euler(0, yaw * Mathf.Rad2Deg, 0);
-            if (rig) rig.Animate(dt, state, act);
-            if (umbrella && umbrella.activeSelf != (WeatherSystem.Rain > 0.5f)) umbrella.SetActive(WeatherSystem.Rain > 0.5f);
-            if (reactT > 0) { reactT -= dt; SetBadge(reactText, reactCol); }   // bystander comment overrides the normal badge for a moment
+            PoseUmbrella(dt, WeatherSystem.Rain > 0.5f);
             if (badge && badge.gameObject.activeSelf && Camera.main) badge.transform.rotation = Camera.main.transform.rotation;
         }
 
-        /// <summary>Nearby bystanders react/comment when they see someone else's food get snatched. foodName empty/null => generic-only lines.</summary>
-        public void ReactToNearbyTheft(string foodName = null)
-        {
-            if (state == HState.Stun) return;   // the victim already has their own "あっ" badge
-            var lines = PersonaLines[(int)personality];
-            reactText = (!string.IsNullOrEmpty(foodName) && Random.value < 0.5f)
-                ? string.Format(TheftLinesWithFood[Random.Range(0, TheftLinesWithFood.Length)], foodName)
-                : lines[Random.Range(0, lines.Length)];
-            reactCol = new Color(1f, .78f, .35f); reactT = 1.4f;
-        }
-
-        public void Stun() { state = HState.Stun; stateT = 0.9f; jump = 1; respawnT = Random.Range(5f, 7.5f); SetBadge("あっ", Color.yellow); }
+        public void Stun() { state = HState.Stun; stateT = StunT; jump = 0.35f; respawnT = Random.Range(2.5f, 5f); SetBadge("あっ", Color.yellow); }
         public void ResetHuman() { state = HState.Walk; awareness = 0; act = HAct.Walk; actT = Random.Range(2f, 5f); transform.localScale = Vector3.one * height; SetBadge(null, Color.white); }
         public float Yaw => yaw;
+        public const float LookHandT = 0.9f, LookUpT = 1.7f, StunT = 3.4f;
+        float umbY = -1f;
+
+        /// <summary>Held beside the head in the left hand; dropped on the sand when the snack is snatched.</summary>
+        public void PoseUmbrella(float dt, bool rain)
+        {
+            var rig = GetComponent<HumanRig>(); if (rig) rig.holdUmbrella = umbrella && rain;
+            if (!umbrella) return;
+            if (umbrella.activeSelf != rain) umbrella.SetActive(rain);
+            var u = umbrella.transform; if (umbY < 0f) umbY = u.localPosition.y;
+            bool drop = state == HState.Stun;
+            Vector3 to = drop ? new Vector3(-1.5f, 0.55f, 0f) : new Vector3(-0.3f, umbY - 0.4f, 0.25f);
+            u.localScale = new Vector3(0.65f, 1f, 0.65f);
+            float k = drop ? Mathf.Min(1f, dt * 6f) : 1f;
+            u.localPosition = Vector3.Lerp(u.localPosition, to, k);
+            u.localRotation = Quaternion.Slerp(u.localRotation, drop ? Quaternion.Euler(0f, 0f, 112f) : Quaternion.identity, k);
+        }
 
         void SetBadge(string t, Color c)
         {

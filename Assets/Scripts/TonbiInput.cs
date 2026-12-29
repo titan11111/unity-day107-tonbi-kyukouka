@@ -10,15 +10,25 @@ namespace Tonbi
     {
         public static Vector2 Stick;     // x: right+, y: up+ (push up = climb)
         public static bool Dive;         // held
+        public static bool SubmitPressed, MutePressed, CallPressed;
         public static bool FlapPressed;  // one frame
-        public static bool SubmitPressed, MutePressed, BackPressed; // one frame (Enter/Space, M, Esc)
         public static Vector2 StickOrigin, StickPos; public static bool StickActive;
 
-        // Landscape phone: buttons sized/anchored off the SHORT side (screen height in landscape) so they land
-        // inside the right thumb's natural arc near the bottom-right corner instead of being stacked too tall to fit.
-        static float S => Mathf.Min(Screen.width, Screen.height);
-        public static Rect DiveRect => new Rect(Screen.width - S * 0.40f, Screen.height - S * 0.42f, S * 0.34f, S * 0.34f);
-        public static Rect FlapRect => new Rect(Screen.width - S * 0.72f, Screen.height - S * 0.28f, S * 0.25f, S * 0.25f);
+        static Rect SafeGUI => new Rect(Screen.safeArea.x, Screen.height - Screen.safeArea.yMax, Screen.safeArea.width, Screen.safeArea.height);
+        static float ShortSide => Mathf.Min(SafeGUI.width, SafeGUI.height);
+        public static Rect DiveRect
+        {
+            get { var area = SafeGUI; float size = ShortSide * .24f, margin = ShortSide * .045f; return new Rect(area.xMax - size - margin, area.yMax - size - margin, size, size); }
+        }
+        public static Rect FlapRect
+        {
+            get { float size = ShortSide * .19f, margin = ShortSide * .045f; return new Rect(SafeGUI.xMax - size - margin, DiveRect.y - size - margin * .6f, size, size); }
+        }
+        public static void Reset()
+        {
+            stickId = -1; Stick = Vector2.zero; StickActive = false;
+            Dive = FlapPressed = SubmitPressed = MutePressed = CallPressed = false;
+        }
 
         struct Pt { public Vector2 pos; public int id; public bool down, pressedNow; }
         static int stickId = -1;
@@ -56,14 +66,15 @@ namespace Tonbi
         static readonly Pt[] buf = new Pt[6];
         public static void Poll()
         {
-            FlapPressed = false; Dive = false; SubmitPressed = false; MutePressed = false; BackPressed = false;
+            FlapPressed = false; Dive = false; SubmitPressed = MutePressed = CallPressed = false;
+            if (!Application.isFocused) { Reset(); return; }
             int n = Collect(buf);
             bool stickSeen = false;
             for (int i = 0; i < n; i++)
             {
                 var p = buf[i]; var gp = new Vector2(p.pos.x, Screen.height - p.pos.y); // GUI coords
-                if (DiveRect.Contains(gp) && p.down) Dive = true;
-                else if (FlapRect.Contains(gp) && p.pressedNow) FlapPressed = true;
+                if (p.id != stickId && DiveRect.Contains(gp) && p.down) Dive = true;
+                else if (p.id != stickId && FlapRect.Contains(gp) && p.pressedNow) FlapPressed = true;
                 else if (p.pos.x < Screen.width * 0.55f || p.id == stickId)
                 {
                     if (stickId < 0 && p.pressedNow) { stickId = p.id; StickOrigin = p.pos; }
@@ -86,19 +97,17 @@ namespace Tonbi
                 if (kb.upArrowKey.isPressed || kb.wKey.isPressed) k.y += 1; if (kb.downArrowKey.isPressed || kb.sKey.isPressed) k.y -= 1;
                 if (k != Vector2.zero) Stick = k;
                 if (kb.spaceKey.isPressed) Dive = true;
+                MutePressed = kb.mKey.wasPressedThisFrame; CallPressed = kb.cKey.wasPressedThisFrame;
+                SubmitPressed = kb.enterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame;
                 if (kb.leftShiftKey.wasPressedThisFrame || kb.fKey.wasPressedThisFrame) FlapPressed = true;
-                if (kb.enterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame) SubmitPressed = true;
-                if (kb.mKey.wasPressedThisFrame) MutePressed = true;
-                if (kb.escapeKey.wasPressedThisFrame) BackPressed = true;
             }
 #else
             var kv = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
             if (kv != Vector2.zero) Stick = kv;
             if (Input.GetKey(KeyCode.Space)) Dive = true;
+            MutePressed = Input.GetKeyDown(KeyCode.M); CallPressed = Input.GetKeyDown(KeyCode.C);
+            SubmitPressed = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space);
             if (Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.F)) FlapPressed = true;
-            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space)) SubmitPressed = true;
-            if (Input.GetKeyDown(KeyCode.M)) MutePressed = true;
-            if (Input.GetKeyDown(KeyCode.Escape)) BackPressed = true;
 #endif
         }
     }

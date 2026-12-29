@@ -64,10 +64,11 @@ namespace Tonbi
             else if (st == HState.Dodge) { auL = auR = -165f; afL = afR = -10f; lL = 18f; lR = -18f; }
             else if (st == HState.Guard) { auR = -150f + 40f * Mathf.Sin(t * 14f); afR = -30f; auL = -60f; afL = -90f; hx = -5f; }
             else if (st == HState.Stun)
-            {
-                if (stunAge < HumanAI.LookHandT) { auR = -30f; afR = -85f; auL = -8f; afL = -10f; hx = 22f; }                    // stares at the empty hand
-                else if (stunAge < HumanAI.LookUpT) { auR = -12f; afR = -30f; auL = -12f; afL = -30f; zL = -16f; zR = 16f; hx = -15f; rootRx = -6f; }  // looks up at the kite
-                else { auR = -55f + Mathf.Sin(t * 15f) * 16f; afR = -95f - Mathf.Sin(t * 15f) * 20f; hx = -8f; rootRx = 12f; }       // shakes a fist and chases
+            {   // robbed: both hands up and angry from the very first frame (the snatch close-up shows it)
+                float pump = Mathf.Sin(t * 14f) * 12f;
+                auL = -160f + pump; auR = -160f - pump; afL = afR = -15f;
+                zL = -28f; zR = 28f;                       // V shape, so the arms clear the big head
+                hx = -10f; rootY = Mathf.Abs(Mathf.Sin(t * 10f)) * 0.05f;
             }
             if (holdUmbrella && st != HState.Stun) { auL = -35f; afL = -95f; }
 

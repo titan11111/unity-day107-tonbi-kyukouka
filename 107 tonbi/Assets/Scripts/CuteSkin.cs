@@ -54,7 +54,7 @@ namespace Tonbi
         {
             foreach (var k in links) k.bone.rotation = k.pivot.rotation * k.offset;   // parents were added first
             int e = rig.reactionKind;
-            bool mad = e >= 0 ? e == 0 || e == 1 || e == 4 : ai && ai.state == HState.Stun && rig.stunAge >= HumanAI.LookUpT;
+            bool mad = e >= 0 ? e == 0 || e == 1 || e == 4 : ai && ai.state == HState.Stun;
             if (angry.activeSelf != mad) { angry.SetActive(mad); calm.SetActive(!mad); }
         }
         void LateUpdate() { if (rig) Sync(); }

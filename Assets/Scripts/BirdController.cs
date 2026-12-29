@@ -22,11 +22,17 @@ namespace Tonbi
         public int hp = 3;
         public Vector3 prevPos;
         public Transform visual;            // child that gets pitch/roll applied (optional)
-        public HawkModel model; public float flapAnim; public bool titlePerch;
-        public bool autoTarget; public Vector3 autoPos;
 
         [Header("Perch / knockback (v2)")]
         public BuildingObstacle perch; public float perchT, perchCool, stun, perchK; public bool perchHealed; public Vector3 kb;
+
+        [Header("Ground walk (roofs and sand): hen-style tokotoko")]
+        public bool grounded;                     // standing on the sand (perch != null means standing on a roof)
+        public float groundY, groundCool, walkK, walkU, walkV, walkSpeed01;
+        public Vector3 skid;                      // touch-down slide, decays quickly
+        public const float WalkSpeed = 3.2f, RunMul = 1.7f;
+        public bool Standing { get { return perch != null || grounded; } }
+        bool hinted;
         /// <summary>(title, sub, impactSpeed). impactSpeed &lt; 0: info toast only. 0: toast. &gt;0: collision.</summary>
         public System.Action<string, string, float> OnImpact;
         Transform wingL, wingR, tailT; Vector3 wlP, wrP, wS, tailP;
@@ -41,39 +47,41 @@ namespace Tonbi
 
         public void ResetBird(Vector3 pos)
         {
-            transform.position = pos; yaw = 0.9f; pitch = -0.12f; roll = 0; v = 30; vy = 0; hp = 3; invuln = 0; flapCD = 0; diving = false;
-            prevPos = pos; perch = null; perchK = 0; stun = 0; kb = Vector3.zero; perchCool = 0; ApplyTransform();
+            transform.position = pos; yaw = -.72f; pitch = -0.12f; roll = 0; v = 30; vy = 0; hp = 3; invuln = 0; flapCD = 0; diving = false;
+            prevPos = pos; perch = null; perchK = 0; stun = 0; kb = Vector3.zero; perchCool = 0;
+            grounded = false; groundCool = 0; walkK = 0; walkU = 0; walkV = 0; walkSpeed01 = 0; skid = Vector3.zero; hinted = false; ApplyTransform();
         }
 
         public static Vector3 Forward(float yaw, float pitch)
             => new Vector3(Mathf.Sin(yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), Mathf.Cos(yaw) * Mathf.Cos(pitch));
 
+        public void TitlePose()
+        {
+            // title screen: the kite wheels over the bay, so the first thing you see is flight
+            float a = Time.time * .17f;
+            transform.position = new Vector3(55f + Mathf.Cos(a) * 60f, 36f + Mathf.Sin(a * 2f) * 2.5f, 8f + Mathf.Sin(a) * 60f); prevPos = transform.position;
+            yaw = -a; pitch = 0; roll = .22f * 1f; perchK = 0; v = 22f; diving = false; grounded = false; walkK = 0;
+            transform.rotation = Quaternion.Euler(0, yaw * Mathf.Rad2Deg, roll * Mathf.Rad2Deg);
+        }
+
         public void DoFlap()
         {
-            if (perch != null) { Launch(false); return; }
+            if (Standing) { TonbiAudio.Play(7); Launch(false); return; }
             if (flapCD > 0) return;
-            flapCD = flapCooldown; v = Mathf.Min(78f, v + 14f); vy = Mathf.Max(vy, 13f); flapAnim = 0.8f;
+            TonbiAudio.Play(1);
+            flapCD = flapCooldown; v = Mathf.Min(78f, v + 14f); vy = Mathf.Max(vy, 13f);
         }
 
         public void Step(float dt, Vector2 stick, bool diveHeld, bool live, TargetInfo lockTarget)
         {
-            perchCool = Mathf.Max(0, perchCool - dt);
-            flapAnim = Mathf.Max(0, flapAnim - dt);
-            if (titlePerch) { perchK += (1f - perchK) * Mathf.Min(1, 7 * dt); v = 0; vy = 0; diving = false; pitch = 0; roll = 0; ApplyTransform(); return; }
-            perchK += ((perch != null ? 1f : 0f) - perchK) * Mathf.Min(1, 7 * dt);
-            if (perch != null && live) { StepPerch(dt, stick.x, diveHeld); return; }
+            perchCool = Mathf.Max(0, perchCool - dt); groundCool = Mathf.Max(0, groundCool - dt);
+            perchK = Mathf.MoveTowards(perchK, 0f, 5f * dt);      // the upright perch pose is only used on the title screen
+            walkK += ((Standing ? 1f : 0f) - walkK) * Mathf.Min(1, 9 * dt);
+            if (Standing && !live) Release();
+            if (Standing) { StepWalk(dt, stick, diveHeld); return; }
             float sx = stick.x, sy = stick.y;
             if (stun > 0) { sx *= 0.15f; sy *= 0.15f; }
-            if (!live)
-            {
-                sx = 0.3f; sy = Mathf.Clamp((62 - transform.position.y) * 0.03f, -0.35f, 0.35f);
-                if (autoTarget)
-                {
-                    Vector3 to0 = autoPos - transform.position;
-                    float dy = Mathf.DeltaAngle(yaw * Mathf.Rad2Deg, Mathf.Atan2(to0.x, to0.z) * Mathf.Rad2Deg);
-                    sx = Mathf.Clamp(dy * 0.04f, -1f, 1f); sy = Mathf.Clamp((autoPos.y - transform.position.y) * 0.03f, -0.4f, 0.4f);
-                }
-            }
+            if (!live) { sx = 0.3f; sy = Mathf.Clamp((62 - transform.position.y) * 0.03f, -0.35f, 0.35f); }
             bool d = diveHeld && live && stun <= 0;
             if (d && !diving) diveStartY = transform.position.y;
             diving = d;
@@ -96,7 +104,7 @@ namespace Tonbi
             Vector3 p = transform.position;
             if (!locked && p.y < 16 && tp < 0.1f) tp = Mathf.Max(tp, 0.12f * (1 - p.y / 16f) + 0.05f);
             if (p.y > 135) tp = Mathf.Min(tp, -0.15f);
-            float outside = Mathf.Max(Mathf.Abs(p.x) - bounds, p.z - bounds, -170 - p.z);
+            float outside = Mathf.Max(Mathf.Abs(p.x) - bounds, p.z - 430f, -170 - p.z);
             if (outside > 0 && live)
                 ay += Mathf.Clamp(Mathf.DeltaAngle(yaw * Mathf.Rad2Deg, Mathf.Atan2(-p.x, 60 - p.z) * Mathf.Rad2Deg) * Mathf.Deg2Rad * 2.6f, -2.2f, 2.2f);
 
@@ -124,40 +132,143 @@ namespace Tonbi
             if (live) p += WeatherSystem.WindVec * dt;   // wind drift
             if (p.y < 1.2f) { p.y = 1.2f; pitch = Mathf.Max(pitch, 0.04f); v *= 0.985f; }
             transform.position = p;
-            if (live) { CollideBuildings(); if (perch != null) { ApplyTransform(); return; } CollideTrees(); }
+            if (live)
+            {
+                if (stun <= 0 && TryLand(stick.y)) { ApplyTransform(); return; }
+                CollideBuildings(); if (perch != null) { ApplyTransform(); return; } CollideTrees();
+            }
             if (stun > 0) { stun -= dt; transform.position += kb * dt; kb *= Mathf.Exp(-4.5f * dt); }
             if (invuln > 0) invuln -= dt;
             ApplyTransform();
         }
 
-        // ---------------- perch ----------------
-        void StepPerch(float dt, float stickX, bool diveHeld)
+        // ---------------- standing / walking (roof or sand) ----------------
+        /// <summary>Body-centre height above the floor so the stance foot (heel or toe) touches it exactly - this is what stops the
+        /// bird sinking into roofs. Uses the same gait maths as HawkModel.Pose.</summary>
+        float StandOffset()
         {
-            perchT += dt; v = 0; vy = 0; diving = false; pitch = 0; roll = 0; yaw += stickX * 1.6f * dt;
-            Vector3 p = transform.position, c = new Vector3(perch.cx, 0, perch.cz);
-            p.x = Mathf.Lerp(p.x, c.x, Mathf.Min(1, 4 * dt)); p.z = Mathf.Lerp(p.z, c.z, Mathf.Min(1, 4 * dt)); p.y = perch.roof + 0.75f;
-            transform.position = p; prevPos = p;
-            if (perchT > 3f && !perchHealed) { perchHealed = true; if (hp < 3) { hp++; OnImpact?.Invoke("羽を休めた", "HP回復", -1); } }
+            float aR, aL, lR, lL, low;
+            HawkModel.WalkGait(walkU, walkSpeed01, out aR, out aL, out lR, out lL, out low);
+            return -low * transform.lossyScale.y + 0.02f;
+        }
+
+        void StepWalk(float dt, Vector2 stick, bool run)
+        {
+            perchT += dt; v = 0; vy = 0; diving = false; roll = 0; pitch = HawkModel.WalkPitch;
+            if (stun > 0) stun -= dt;
             if (invuln > 0) invuln -= dt;
-            if (diveHeld && perchT > 0.35f) Launch(true);
+            if (invuln > 1.4f) { Launch(false); ApplyTransform(); return; }       // swatted: bolt into the air
+            bool roof = perch != null;
+            if (roof && run && perchT > 0.35f) { Launch(true); ApplyTransform(); return; }   // roof ambush dive
+            float sx = stun > 0 ? 0f : stick.x, sy = stun > 0 ? 0f : stick.y;
+
+            yaw += sx * 2.6f * dt;
+            float mul = (!roof && run) ? RunMul : 1f;
+            float target = Mathf.Abs(sy) < 0.08f ? 0f : (sy > 0f ? sy * WalkSpeed * mul : sy * WalkSpeed * 0.45f);
+            walkV += (target - walkV) * Mathf.Min(1, 9 * dt);
+            walkSpeed01 = Mathf.Clamp01(Mathf.Abs(walkV) / (WalkSpeed * RunMul));
+            walkU += dt * (walkV < 0 ? -1f : 1f) * (walkSpeed01 > 0.01f ? 4f + 11f * walkSpeed01 : 0f);
+            walkU = Mathf.Repeat(walkU, Mathf.PI * 2f);
+
+            prevPos = transform.position;
+            Vector3 dir = new Vector3(Mathf.Sin(yaw), 0, Mathf.Cos(yaw));
+            Vector3 p = prevPos + (dir * walkV + skid) * dt;
+            skid *= Mathf.Exp(-5f * dt);
+
+            if (roof)
+            {
+                var b = perch;
+                float mx = b.hw + 0.35f, mz = b.hd + 0.35f;
+                if (Mathf.Abs(p.x - b.cx) > mx || Mathf.Abs(p.z - b.cz) > mz)
+                {
+                    if (perchT > 0.4f && Mathf.Abs(walkV) > 0.3f) { StepOff(); transform.position = p; ApplyTransform(); return; }   // walked off the edge
+                    p.x = Mathf.Clamp(p.x, b.cx - mx, b.cx + mx); p.z = Mathf.Clamp(p.z, b.cz - mz, b.cz + mz);
+                }
+                p.y = b.top + StandOffset();
+            }
+            else
+            {
+                float shore = CoastalEnvironment.ShoreZ(p.x) + 1f;                  // never wade into the sea
+                if (p.z < shore) p.z = shore;
+                if (p.z > 148f) p.z = 148f;                                         // sea wall
+                p.x = Mathf.Clamp(p.x, -bounds, bounds);
+                foreach (var b in BuildingObstacle.All)
+                {
+                    float dx = p.x - b.cx, dz = p.z - b.cz, px = b.hw + 0.9f - Mathf.Abs(dx), pz = b.hd + 0.9f - Mathf.Abs(dz);
+                    if (px <= 0 || pz <= 0) continue;
+                    if (px < pz) p.x = b.cx + Mathf.Sign(dx == 0 ? 1 : dx) * (b.hw + 0.9f); else p.z = b.cz + Mathf.Sign(dz == 0 ? 1 : dz) * (b.hd + 0.9f);
+                }
+                foreach (var t in TreeObstacle.All)
+                {
+                    var tp = t.transform.position; float dx = p.x - tp.x, dz = p.z - tp.z, d = Mathf.Sqrt(dx * dx + dz * dz), rr = t.r + 0.8f;
+                    if (d < rr) { Vector3 n = d > 0.01f ? new Vector3(dx / d, 0, dz / d) : Vector3.right; p.x = tp.x + n.x * rr; p.z = tp.z + n.z * rr; }
+                }
+                p.y = groundY + StandOffset();
+            }
+            transform.position = p;
+            if (perchT > 3f && !perchHealed) { perchHealed = true; if (hp < 3) { hp++; OnImpact?.Invoke("羽を休めた", "HP回復", -1); } }
             ApplyTransform();
         }
+
+        bool TryLand(float stickY)
+        {
+            if (diving || groundCool > 0f) return false;
+            Vector3 p = transform.position;
+            float feet = p.y - StandOffset();
+            if (feet > 3.2f) return false;
+            bool overSand = p.z > CoastalEnvironment.ShoreZ(p.x) + 2f && p.z < 146f && Mathf.Abs(p.x) < bounds;
+            if (!overSand) return false;
+            if (stickY > -0.35f)
+            {
+                if (!hinted && feet < 2.4f) { hinted = true; OnImpact?.Invoke("着地できるよ", "スティックを下に引くと砂浜に降りる", -1); }
+                return false;
+            }
+            grounded = true; groundY = 0f; perch = null; perchT = 0; perchHealed = false; diving = false;
+            Vector3 f = Forward(yaw, 0f);
+            skid = new Vector3(f.x, 0, f.z) * Mathf.Min(v, 30f) * 0.35f;
+            v = 0; vy = 0; walkV = 0; walkSpeed01 = 0; pitch = HawkModel.WalkPitch; roll = 0;
+            p.y = groundY + StandOffset(); transform.position = p;
+            OnImpact?.Invoke("着地！", "スティック＝トコトコ歩く　急降下ボタン＝ダッシュ　羽ばたき＝離陸", -1);
+            return true;
+        }
+
+        void LandOnRoof(BuildingObstacle b, Vector3 p)
+        {
+            perch = b; grounded = false; perchT = 0; perchHealed = false; diving = false;
+            Vector3 f = Forward(yaw, 0f);
+            skid = new Vector3(f.x, 0, f.z) * Mathf.Min(v, 24f) * 0.12f;
+            v = 0; vy = 0; walkV = 0; walkSpeed01 = 0; pitch = HawkModel.WalkPitch; roll = 0;
+            p.y = b.top + StandOffset(); transform.position = p;
+            OnImpact?.Invoke("とまった！", "スティック＝トコトコ歩く　急降下＝奇襲　羽ばたき＝離陸", -1);
+        }
+
         void Launch(bool ambush)
         {
-            perch = null; perchCool = 1.2f; roll = 0;
+            bool fromSand = grounded;
+            perch = null; grounded = false; perchCool = 1.2f; groundCool = 1.0f; roll = 0; walkV = 0; skid = Vector3.zero;
             if (ambush) { v = 34; pitch = -0.7f; diving = true; diveStartY = transform.position.y; }
-            else { v = 30; pitch = 0.35f; vy = 14; flapCD = flapCooldown; flapAnim = 0.8f; }
+            else if (fromSand) { v = 26; pitch = 0.45f; vy = 15; flapCD = flapCooldown; }
+            else { v = 30; pitch = 0.35f; vy = 14; flapCD = flapCooldown; }
+        }
+        void StepOff()   // walked off the roof edge: drop into a glide
+        {
+            perch = null; grounded = false; perchCool = 0.9f; groundCool = 0.6f; walkV = 0; skid = Vector3.zero;
+            v = 20f; pitch = 0f; vy = 0f; roll = 0; flapCD = 0;
+        }
+        void Release()   // run ended while standing
+        {
+            perch = null; grounded = false; perchCool = 1f; groundCool = 1f; v = 26; pitch = 0.2f; vy = 8; walkV = 0; skid = Vector3.zero;
         }
 
         // ---------------- collisions ----------------
         void CollideBuildings()
         {
-            Vector3 p = transform.position;
+            Vector3 p = transform.position; float so = StandOffset();
             foreach (var b in BuildingObstacle.All)
             {
                 if (Mathf.Abs(p.x - b.cx) > b.hw + 0.6f || Mathf.Abs(p.z - b.cz) > b.hd + 0.6f) continue;
-                if (p.y <= b.roof + 0.9f && prevPos.y >= b.roof - 0.3f && perchCool <= 0)
-                { perch = b; perchT = 0; perchHealed = false; diving = false; v = 0; vy = 0; p.y = b.roof + 0.75f; transform.position = p; OnImpact?.Invoke("とまった！", "急降下＝奇襲　羽ばたき＝離陸", -1); return; }
+                if (p.y <= b.top + so + 0.25f && p.y >= b.roof - 0.3f && prevPos.y >= b.roof - 0.3f && perchCool <= 0)
+                { LandOnRoof(b, p); return; }
                 if (p.y < b.roof - 0.3f)
                 {
                     float dx = p.x - b.cx, dz = p.z - b.cz, px = b.hw + 0.6f - Mathf.Abs(dx), pz = b.hd + 0.6f - Mathf.Abs(dz); Vector3 n;
@@ -185,6 +296,7 @@ namespace Tonbi
         }
         void Knockback(Vector3 n, string title, string sub)
         {
+            TonbiAudio.Play(3, .4f);
             float sp = v, K = 16f + sp * 0.55f;
             kb = new Vector3(n.x, 0, n.z) * K; v = Mathf.Max(16f, sp * 0.3f); vy = 10f; pitch = 0.5f; diving = false; stun = 0.8f; roll = (Random.value < .5f ? -1 : 1) * 1.1f;
             OnImpact?.Invoke(title, sub, Mathf.Max(0.01f, sp));
@@ -195,7 +307,6 @@ namespace Tonbi
             float pk = perchK;   // perched pose: chest up, wings folded against the body, tail hangs down
             float pt = pitch * (1 - pk) + 0.62f * pk, yw = yaw + Mathf.Sin(Time.time * 0.7f) * 0.05f * pk;
             transform.rotation = Quaternion.Euler(-pt * Mathf.Rad2Deg, yw * Mathf.Rad2Deg, -roll * (1 - pk) * Mathf.Rad2Deg);
-            if (model) { model.Pose(Time.deltaTime, pk, diving, roll * (1 - pk), flapAnim, stun > 0f); return; }
             if (wingL) { wingL.localPosition = Vector3.Lerp(wlP, new Vector3(-0.5f, -0.05f, -0.2f), pk); wingL.localScale = Vector3.Lerp(wS, new Vector3(0.15f, 0.7f, 1.6f), pk); }
             if (wingR) { wingR.localPosition = Vector3.Lerp(wrP, new Vector3(0.5f, -0.05f, -0.2f), pk); wingR.localScale = Vector3.Lerp(wS, new Vector3(0.15f, 0.7f, 1.6f), pk); }
             if (tailT) { tailT.localRotation = Quaternion.Euler(30f * pk, 0, 0); tailT.localPosition = tailP + new Vector3(0, -0.25f * pk, 0); }
@@ -204,24 +315,4 @@ namespace Tonbi
 
     public struct TargetInfo { public bool valid; public Vector3 pos; }
 
-    /// <summary>Thermal columns (Pilotwings-style soaring). Add this component to a GameObject; radius default 26 m.</summary>
-    public class Thermal : MonoBehaviour
-    {
-        public static readonly System.Collections.Generic.List<Thermal> All = new System.Collections.Generic.List<Thermal>();
-        public float radius = 26f, height = 110f;
-        void OnEnable() { All.Add(this); } void OnDisable() { All.Remove(this); }
-        public static float LiftAt(Vector3 p)
-        {
-            float best = 0;
-            foreach (var t in All)
-            {
-                float r = Vector2.Distance(new Vector2(p.x, p.z), new Vector2(t.transform.position.x, t.transform.position.z));
-                if (r >= t.radius || p.y > t.height + 12) continue;
-                float v = Mathf.Clamp01((1 - r / t.radius) * 1.8f);
-                if (p.y > t.height) v *= Mathf.Clamp01(1 - (p.y - t.height) / 12f);
-                best = Mathf.Max(best, v);
-            }
-            return best;
-        }
-    }
 }
