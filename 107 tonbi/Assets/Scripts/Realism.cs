@@ -37,59 +37,38 @@ namespace Tonbi
     /// <summary>Turns a person (snack target, road tourist or beach walker) into one of the four swimsuit adults.</summary>
     public static class SwimsuitSkin
     {
-        static readonly string[] Men = { "Man30", "Man50" }, Women = { "Woman30", "Woman50" };
-        static readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
+        static readonly string[] Men = { "ManA", "ManB", "ManC" }, Women = { "WomanGal", "WomanSeiso", "WomanMama" };
+        static readonly string[] Kids = { "KidCap", "KidTwin", "KidStraw", "KidBob" };
+        static Material mat;
+        static int kidNext;
 
         public static bool Apply(HumanRig rig, int seed)
         {
             if (!rig || !rig.root) return false;
-            string who = (rig.female ? Women : Men)[(seed / 2) % 2];
-            var src = Resources.Load<GameObject>("Models/D107_" + who + "_j");
-            var tex = Resources.Load<Texture2D>("Models/D107_" + who + "_tex");
-            if (!src || !tex) { Debug.LogError("[Tonbi] missing swimmer " + who); return false; }
+            // children only walk the beach as scenery: they never hold a snack and are never a target
+            bool kid = rig.name == "Beach walker" && (seed % 5 == 1 || seed % 5 == 3);
+            string who = kid ? Kids[kidNext++ % Kids.Length] : (rig.female ? Women : Men)[(seed / 2) % 3];
+            if (kid) rig.female = who == "KidTwin" || who == "KidBob";
+            var src = Resources.Load<GameObject>("Models/D107_Cute_" + who);
+            if (!src) { Debug.LogError("[Tonbi] missing person " + who); return false; }
             var model = rig.root;
             var keep = model.localRotation; model.localRotation = Quaternion.identity;
-            Material mat;
-            if (!mats.TryGetValue(who, out mat) || !mat)
-            {
-                mat = new Material(Shader.Find("Standard")); mat.mainTexture = tex; mat.SetFloat("_Glossiness", .08f);
-                mat.EnableKeyword("_EMISSION"); mat.SetTexture("_EmissionMap", tex); mat.SetColor("_EmissionColor", new Color(.22f, .22f, .22f));
-                mats[who] = mat;
-            }
+            if (!mat) mat = TonbiMat.Lit(.08f);
 
             var old = new List<GameObject>();
             foreach (var t in new[] { "Body", "LegL", "LegR", "ArmL", "ArmR", "Head" }) { var c = model.Find(t); if (c) old.Add(c.gameObject); }
 
             var inst = Object.Instantiate(src, model, false); inst.name = "Swimsuit";
-            foreach (var r in inst.GetComponentsInChildren<Renderer>()) r.sharedMaterial = mat;
+            foreach (var r in inst.GetComponentsInChildren<Renderer>(true)) r.sharedMaterial = mat;
             var b = Models.BoundsOf(inst);
-            float want = (rig.female ? 1.66f : 1.78f) * model.lossyScale.y * (1f + ((seed % 5) - 2) * .018f);
+            float want = (kid ? 1.28f : rig.female ? 1.68f : 1.78f) * model.lossyScale.y * (1f + ((seed % 5) - 2) * .018f);
             inst.transform.localScale *= want / Mathf.Max(.1f, b.size.y);
             b = Models.BoundsOf(inst);
             inst.transform.position += model.position - new Vector3(b.center.x, b.min.y, b.center.z);
 
-            string[] names = { "Body", "Head", "ArmL", "ForeL", "ArmR", "ForeR", "LegL", "ShinL", "LegR", "ShinR" };
-            var mesh = new Dictionary<string, Transform>();
-            foreach (var n in names) { var f = Models.Find(inst, n); if (!f) { Debug.LogError("[Tonbi] swimmer part " + n); Object.Destroy(inst); model.localRotation = keep; return false; } mesh[n] = f.transform; }
-            Transform head = Models.Pivot("jHead", mesh["Head"], inst.transform, model);
-            Transform aL = Models.Pivot("jArmL", mesh["ArmL"], inst.transform, model), fL = Models.Pivot("jForeL", mesh["ForeL"], aL, model);
-            Transform aR = Models.Pivot("jArmR", mesh["ArmR"], inst.transform, model), fR = Models.Pivot("jForeR", mesh["ForeR"], aR, model);
-            Transform lL = Models.Pivot("jLegL", mesh["LegL"], inst.transform, model), sL = Models.Pivot("jShinL", mesh["ShinL"], lL, model);
-            Transform lR = Models.Pivot("jLegR", mesh["LegR"], inst.transform, model), sR = Models.Pivot("jShinR", mesh["ShinR"], lR, model);
-            // make sure "left" joints are the ones on the model's left (-X)
-            if (model.InverseTransformPoint(aL.position).x > model.InverseTransformPoint(aR.position).x)
-            { var t = aL; aL = aR; aR = t; t = fL; fL = fR; fR = t; t = lL; lL = lR; lR = t; t = sL; sL = sR; sR = t; }
-
-            if (rig.handR)   // the snack moves to the new right hand
-            {
-                var hand = fR.GetComponentInChildren<MeshFilter>();
-                var hb = hand.GetComponent<Renderer>().bounds;
-                rig.handR.SetParent(fR, false);
-                rig.handR.position = new Vector3(hb.center.x, hb.min.y + .08f, hb.center.z) + model.forward * .22f;
-            }
+            var skin = rig.gameObject.AddComponent<CuteSkin>();
+            if (!skin.Bind(rig, inst.transform)) { Object.Destroy(skin); Object.Destroy(inst); model.localRotation = keep; return false; }
             foreach (var o in old) o.SetActive(false);
-            rig.armLU = aL; rig.armLF = fL; rig.armRU = aR; rig.armRF = fR; rig.legL = lL; rig.legR = lR; rig.shinL = sL; rig.shinR = sR; rig.head = head; rig.pony = null;
-            rig.restArm = 3f;
             model.localRotation = keep;
             return true;
         }

@@ -81,6 +81,7 @@ namespace Tonbi
             Rot(root, rootRx, rootRy, 0f);
             Vector3 lp = root.localPosition; lp.y = rootY; root.localPosition = lp;
             if (pony) pony.localRotation = Quaternion.Euler(-12f - 14f * mv * Mathf.Abs(Mathf.Sin(phase)) + Mathf.Sin(t * 3f) * 3f, Mathf.Sin(phase * 0.5f) * 10f * mv, 0f);
+            var skin = GetComponent<CuteSkin>(); if (skin) skin.Sync();
         }
     }
 

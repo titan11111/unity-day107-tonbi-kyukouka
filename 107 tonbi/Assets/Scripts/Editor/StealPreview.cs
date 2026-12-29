@@ -73,9 +73,17 @@ namespace Tonbi.EditorTools
                 foreach (var rr in kite.FootAnchor.GetComponentsInChildren<Renderer>(true)) Debug.Log("[Steal] talon " + rr.name + " active=" + rr.gameObject.activeInHierarchy + " size=" + rr.bounds.size.ToString("F3") + " off=" + (rr.bounds.center - k).ToString("F3") + " layer=" + rr.gameObject.layer);
                 Snap("talons", k + kite.transform.rotation * new Vector3(1.6f, -0.5f, 2.2f), k);
             }
+            int w = 0;
+            foreach (var r in Object.FindObjectsByType<HumanRig>(FindObjectsSortMode.None))
+            {
+                if (r.name != "Beach walker" || w >= 10) continue;
+                var c = r.transform.position; r.Animate(0.033f, HState.Walk, HAct.Walk);
+                Snap("walker" + w++, c + r.transform.rotation * new Vector3(1.8f, 2.0f, 5.6f), c + Vector3.up * 1.2f);
+            }
         }
         static void Snap(string name, Vector3 eye, Vector3 look)
         {
+            foreach (var sm in Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None)) sm.forceMatrixRecalculationPerRender = true;   // several poses are shot in one frame
             var go = new GameObject("shot"); var c = go.AddComponent<Camera>(); c.farClipPlane = 5200; c.fieldOfView = 38;
             go.transform.position = eye; go.transform.LookAt(look);
             var rt = new RenderTexture(600, 700, 24); c.targetTexture = rt; c.Render(); RenderTexture.active = rt;
